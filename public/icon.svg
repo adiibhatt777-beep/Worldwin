@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="wwBg" cx="50%" cy="35%" r="72%">
+      <stop offset="0%" stop-color="#3B0B10"/>
+      <stop offset="55%" stop-color="#1A0608"/>
+      <stop offset="100%" stop-color="#0B0304"/>
+    </radialGradient>
+    <linearGradient id="wwGold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FEF3C7"/>
+      <stop offset="35%" stop-color="#FBBF24"/>
+      <stop offset="72%" stop-color="#D97706"/>
+      <stop offset="100%" stop-color="#92400E"/>
+    </linearGradient>
+    <linearGradient id="wwGoldBright" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFBEB"/>
+      <stop offset="45%" stop-color="#FCD34D"/>
+      <stop offset="100%" stop-color="#B45309"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#wwBg)"/>
+  <circle cx="256" cy="256" r="212" fill="none" stroke="url(#wwGold)" stroke-width="14"/>
+  <circle cx="256" cy="256" r="192" fill="none" stroke="#F59E0B" stroke-opacity="0.35" stroke-width="3"/>
+
+  <!-- Royal Crown -->
+  <path d="M158 198 L178 118 L222 156 L256 96 L290 156 L334 118 L354 198 Z" fill="url(#wwGoldBright)" stroke="#78350F" stroke-width="4" stroke-linejoin="round"/>
+  <rect x="158" y="202" width="196" height="20" rx="8" fill="url(#wwGold)"/>
+  <circle cx="178" cy="112" r="10" fill="#FDE68A"/>
+  <circle cx="256" cy="90" r="13" fill="#EF4444" stroke="#FDE68A" stroke-width="4"/>
+  <circle cx="334" cy="112" r="10" fill="#FDE68A"/>
+  <polygon points="256,144 270,164 256,184 242,164" fill="#DC2626"/>
+
+  <!-- Sculpted Royal "W" Monogram -->
+  <path d="M126 244 L172 244 L206 350 L242 256 L270 256 L306 350 L340 244 L386 244 L328 402 L288 402 L256 318 L224 402 L184 402 Z" fill="url(#wwGoldBright)" stroke="#78350F" stroke-width="5" stroke-linejoin="round"/>
+</svg>

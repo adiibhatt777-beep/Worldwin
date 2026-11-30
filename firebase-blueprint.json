@@ -1,0 +1,302 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private authenticated player account, wallet balances, VIP tier, security PIN hash, and referral metadata.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "numericId": { "type": "string", "minLength": 4, "maxLength": 16, "pattern": "^[0-9]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "email": { "type": "string", "maxLength": 120 },
+        "phoneNumber": { "type": "string", "maxLength": 24 },
+        "avatarUrl": { "type": "string", "maxLength": 300 },
+        "role": { "type": "string", "enum": ["player", "admin"] },
+        "vipLevel": { "type": "number" },
+        "balance": { "type": "number" },
+        "bonusBalance": { "type": "number" },
+        "vaultBalance": { "type": "number" },
+        "todayBonus": { "type": "number" },
+        "tomorrowBonus": { "type": "number" },
+        "lastDailyClaimDate": { "type": "string", "maxLength": 20 },
+        "lastDailyCheckInAt": { "type": "string", "format": "date-time" },
+        "dailyCheckInStreak": { "type": "number" },
+        "lastFortuneWheelAt": { "type": "string", "format": "date-time" },
+        "lastFortuneWheelReward": { "type": "number" },
+        "totalWagered": { "type": "number" },
+        "totalWon": { "type": "number" },
+        "biggestWin": { "type": "number" },
+        "referralCode": { "type": "string", "minLength": 4, "maxLength": 24, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referredBy": { "type": "string", "maxLength": 24 },
+        "referralCount": { "type": "number" },
+        "referralEarnings": { "type": "number" },
+        "pinHash": { "type": "string", "maxLength": 128 },
+        "savedPaymentAccount": { "type": "string", "maxLength": 160 },
+        "savedPaymentMethod": { "type": "string", "maxLength": 40 },
+        "language": { "type": "string", "enum": ["en", "ur", "hi"] },
+        "isBanned": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "numericId",
+        "displayName",
+        "email",
+        "role",
+        "vipLevel",
+        "balance",
+        "bonusBalance",
+        "vaultBalance",
+        "totalWagered",
+        "totalWon",
+        "biggestWin",
+        "referralCode",
+        "referralCount",
+        "referralEarnings",
+        "isBanned",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public non-PII player ranking and big-win ticker entry.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "numericId": { "type": "string", "minLength": 4, "maxLength": 16, "pattern": "^[0-9]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "avatarUrl": { "type": "string", "maxLength": 300 },
+        "vipLevel": { "type": "number" },
+        "balance": { "type": "number" },
+        "totalWon": { "type": "number" },
+        "biggestWin": { "type": "number" },
+        "lastWinGame": { "type": "string", "maxLength": 60 },
+        "lastWinAmount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "numericId", "displayName", "vipLevel", "balance", "totalWon", "biggestWin", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Granted admin privilege marker document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 120 },
+        "grantedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "GameRound": {
+      "title": "GameRound",
+      "description": "Immutable record of a played casino round for analytics and auditability.",
+      "type": "object",
+      "properties": {
+        "roundId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "gameId": { "type": "string", "enum": ["tiger_dragon", "andar_bahar", "aviator", "seven_up_down", "mines", "roulette", "fruit_line", "rps", "one_of_three", "car_roulette", "zoo_roulette"] },
+        "betAmount": { "type": "number" },
+        "payoutAmount": { "type": "number" },
+        "netProfit": { "type": "number" },
+        "outcome": { "type": "string", "enum": ["win", "loss", "tie"] },
+        "status": { "type": "string", "enum": ["live", "active", "completed"] },
+        "summary": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roundId", "uid", "displayName", "gameId", "betAmount", "payoutAmount", "netProfit", "outcome", "summary", "createdAt"]
+    },
+    "LiveGameState": {
+      "title": "LiveGameState",
+      "description": "Synchronized public live game round state readable by authenticated members and managed exclusively by Admin.",
+      "type": "object",
+      "properties": {
+        "stateId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "gameId": { "type": "string", "maxLength": 64 },
+        "roundId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["live", "active", "betting", "bet_closed", "flying", "reveal", "crashed", "completed"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["updatedAt"]
+    },
+    "WalletTransaction": {
+      "title": "WalletTransaction",
+      "description": "Financial transaction for deposits, withdrawals, vault transfers, bonuses, and referral rewards.",
+      "type": "object",
+      "properties": {
+        "txId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "type": { "type": "string", "enum": ["deposit", "withdrawal", "vault_in", "vault_out", "daily_bonus", "fortune_wheel", "referral_bonus", "admin_adjust"] },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "completed", "rejected"] },
+        "gatewayId": { "type": "string", "maxLength": 64 },
+        "gatewayName": { "type": "string", "maxLength": 64 },
+        "accountDetails": { "type": "string", "maxLength": 200 },
+        "referenceCode": { "type": "string", "maxLength": 120 },
+        "adminNote": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["txId", "uid", "displayName", "type", "amount", "status", "createdAt", "updatedAt"]
+    },
+    "PaymentGateway": {
+      "title": "PaymentGateway",
+      "description": "Admin-controlled payment gateway configuration for player deposits (including Universal Bank/Wallet QR) and withdrawals.",
+      "type": "object",
+      "properties": {
+        "gatewayId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "channel": { "type": "string", "enum": ["easypaisa", "jazzcash", "upi", "bank", "card", "usdt", "qr"] },
+        "accountTitle": { "type": "string", "maxLength": 80 },
+        "accountNumber": { "type": "string", "maxLength": 120 },
+        "qrCodeData": { "type": "string", "maxLength": 60000 },
+        "qrImageUrl": { "type": "string", "maxLength": 500 },
+        "instructions": { "type": "string", "maxLength": 300 },
+        "minAmount": { "type": "number" },
+        "maxAmount": { "type": "number" },
+        "bonusPercent": { "type": "number" },
+        "supportsDeposit": { "type": "boolean" },
+        "supportsWithdrawal": { "type": "boolean" },
+        "enabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["gatewayId", "name", "channel", "accountTitle", "accountNumber", "minAmount", "maxAmount", "bonusPercent", "supportsDeposit", "supportsWithdrawal", "enabled", "updatedAt"]
+    },
+    "NoticeMessage": {
+      "title": "NoticeMessage",
+      "description": "Admin-published casino announcement and push notification item.",
+      "type": "object",
+      "properties": {
+        "noticeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "category": { "type": "string", "enum": ["promo", "system", "payout", "event"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["noticeId", "title", "body", "category", "active", "createdAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Player customer support ticket and admin resolution thread.",
+      "type": "object",
+      "properties": {
+        "ticketId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "category": { "type": "string", "enum": ["deposit", "withdrawal", "game", "account", "other"] },
+        "status": { "type": "string", "enum": ["open", "resolved"] },
+        "adminReply": { "type": "string", "maxLength": 800 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ticketId", "uid", "displayName", "subject", "message", "category", "status", "createdAt", "updatedAt"]
+    },
+    "CasinoSettings": {
+      "title": "CasinoSettings",
+      "description": "Global admin-controlled casino configuration including game availability, RTP targets, and referral bonuses.",
+      "type": "object",
+      "properties": {
+        "settingId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "houseEdgePercent": { "type": "number" },
+        "referralBonusAmount": { "type": "number" },
+        "dailyBonusBase": { "type": "number" },
+        "minWithdrawal": { "type": "number" },
+        "maintenanceMode": { "type": "boolean" },
+        "disabledGames": { "type": "string", "maxLength": 400 },
+        "marqueeText": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["settingId", "houseEdgePercent", "referralBonusAmount", "dailyBonusBase", "minWithdrawal", "maintenanceMode", "updatedAt"]
+    },
+    "ReferralRecord": {
+      "title": "ReferralRecord",
+      "description": "Tracks invited friend referrals and claim status without cross-user profile mutation.",
+      "type": "object",
+      "properties": {
+        "referralId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referrerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referrerCode": { "type": "string", "minLength": 4, "maxLength": 24, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referredUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referredName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "bonusAmount": { "type": "number" },
+        "claimed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["referralId", "referrerUid", "referrerCode", "referredUid", "referredName", "bonusAmount", "claimed", "createdAt", "updatedAt"]
+    },
+    "ReferralCodeLookup": {
+      "title": "ReferralCodeLookup",
+      "description": "Public non-PII lookup mapping a referral code to its owner UID.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 4, "maxLength": 24, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "ownerUid", "ownerName", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account documents including PII and wallet state."
+    },
+    "/leaderboard/{uid}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public non-PII player leaderboard and live big-win entries."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Explicit admin access control records."
+    },
+    "/game_rounds/{roundId}": {
+      "schema": { "$ref": "#/entities/GameRound" },
+      "description": "Casino round history and live/active synced rounds."
+    },
+    "/game_state/{docId}": {
+      "schema": { "$ref": "#/entities/LiveGameState" },
+      "description": "Live synchronized game state documents readable by signed-in members."
+    },
+    "/live_game/{docId}": {
+      "schema": { "$ref": "#/entities/LiveGameState" },
+      "description": "Live game table synchronization state readable by signed-in members."
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/WalletTransaction" },
+      "description": "Financial ledger for deposits, withdrawals, bonuses, and vault operations."
+    },
+    "/gateways/{gatewayId}": {
+      "schema": { "$ref": "#/entities/PaymentGateway" },
+      "description": "Admin-managed payment gateway channels."
+    },
+    "/notices/{noticeId}": {
+      "schema": { "$ref": "#/entities/NoticeMessage" },
+      "description": "Broadcast casino announcements and push notifications."
+    },
+    "/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Customer support tickets and admin replies."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/CasinoSettings" },
+      "description": "Global casino settings and game rules configuration."
+    },
+    "/referrals/{referralId}": {
+      "schema": { "$ref": "#/entities/ReferralRecord" },
+      "description": "Referral attribution records keyed by referred user ID."
+    },
+    "/referral_codes/{code}": {
+      "schema": { "$ref": "#/entities/ReferralCodeLookup" },
+      "description": "Direct lookup index for player referral codes."
+    }
+  }
+}

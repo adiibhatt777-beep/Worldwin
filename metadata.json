@@ -1,0 +1,6 @@
+{
+  "name": "Taj Royale Casino",
+  "description": "Real-time cloud-backed mobile & desktop casino featuring Dragon vs Tiger, Andar Bahar, Roulette, Mines, live leaderboard, referral rewards, payment gateway controls, and full admin management.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
