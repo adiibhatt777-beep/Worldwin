@@ -13,6 +13,8 @@ import {
   LogIn,
   Mail,
   Megaphone,
+  Mic,
+  MicOff,
   Music,
   Plus,
   Radio,
@@ -125,6 +127,16 @@ export const CasinoLobby: React.FC = () => {
     fortuneWheelLastReward,
     claimDailyBonus,
     loginWithGoogle,
+    globalVoiceMembers,
+    globalVoiceMemberId,
+    voiceMicOn,
+    voiceIsSpeaking,
+    voiceMicLevel,
+    voiceSpeakerMuted,
+    mutedVoiceMemberIds,
+    toggleVoiceMic,
+    toggleVoiceSpeakerMute,
+    toggleMuteVoiceMember,
     notifyToast,
   } = useCasino();
   const t = useTranslator(language);
@@ -134,6 +146,7 @@ export const CasinoLobby: React.FC = () => {
   const [activeGame, setActiveGame] = useState<GameId | null>(null);
   const [modal, setModal] = useState<ActiveModal>(null);
   const [showVolumeMenu, setShowVolumeMenu] = useState(false);
+  const [showVoiceMenu, setShowVoiceMenu] = useState(false);
 
   const disabledSet = useMemo(() => {
     return new Set(
@@ -399,6 +412,196 @@ export const CasinoLobby: React.FC = () => {
 
             <PWAInstallButton label={t('installApp')} compact alwaysShow />
 
+            {/* Live Members Voice Chat (Mic, Speaker & Mute) */}
+            <div className="relative flex items-center gap-1">
+              <button
+                type="button"
+                onClick={toggleVoiceMic}
+                aria-label={voiceMicOn ? 'Mute microphone' : 'Turn on microphone'}
+                aria-pressed={voiceMicOn}
+                title={voiceMicOn ? 'Mic ON — tap to mute mic' : 'Mic OFF — tap to talk with members'}
+                className={`h-10 px-2.5 rounded-xl border flex items-center gap-1.5 text-xs font-bold cursor-pointer shrink-0 transition ${
+                  voiceMicOn
+                    ? 'border-emerald-500 bg-emerald-50 text-emerald-900 shadow-xs'
+                    : 'border-[#DFC78E] bg-[#FAF8F2] text-[#2A2218] hover:border-[#C58E29]'
+                }`}
+              >
+                {voiceMicOn ? (
+                  <Mic className={`w-4 h-4 text-emerald-700 ${voiceIsSpeaking ? 'animate-pulse' : ''}`} />
+                ) : (
+                  <MicOff className="w-4 h-4 text-[#8A5A10]" />
+                )}
+                <span className="hidden sm:inline">{voiceMicOn ? 'Mic ON' : 'Mic'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleVoiceSpeakerMute}
+                aria-label={voiceSpeakerMuted ? 'Turn speaker on' : 'Mute speaker'}
+                aria-pressed={voiceSpeakerMuted}
+                title={
+                  voiceSpeakerMuted
+                    ? 'Speaker Muted — tap to hear members'
+                    : 'Speaker ON — tap to mute member voices'
+                }
+                className={`h-10 px-2.5 rounded-xl border flex items-center gap-1.5 text-xs font-bold cursor-pointer shrink-0 transition ${
+                  voiceSpeakerMuted
+                    ? 'border-red-300 bg-red-50 text-red-800'
+                    : 'border-emerald-400/70 bg-emerald-50 text-emerald-900 hover:border-emerald-500'
+                }`}
+              >
+                {voiceSpeakerMuted ? (
+                  <VolumeX className="w-4 h-4 text-red-600" />
+                ) : (
+                  <Volume2 className="w-4 h-4 text-emerald-700" />
+                )}
+                <span className="hidden sm:inline">{voiceSpeakerMuted ? 'Muted' : 'Speaker'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowVoiceMenu((v) => !v);
+                  setShowVolumeMenu(false);
+                }}
+                aria-label="Open members voice chat & mute controls"
+                title="Members Voice Chat & Mute Controls"
+                className={`h-10 px-2 rounded-xl border flex items-center gap-1 text-[11px] font-mono-num font-bold cursor-pointer shrink-0 transition ${
+                  showVoiceMenu
+                    ? 'border-[#C58E29] bg-[#FDF5DC] text-[#231706]'
+                    : 'border-[#DFC78E] bg-[#FAF8F2] text-[#2A2218] hover:border-[#C58E29]'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5 text-[#9A6816]" />
+                <span>{globalVoiceMembers.length}</span>
+              </button>
+
+              {showVoiceMenu && (
+                <div className="absolute right-0 top-12 z-50 w-72 rounded-2xl border border-[#DFC78E] bg-white p-3.5 shadow-2xl space-y-3 text-[#1D1710]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-[#1D1710] flex items-center gap-1.5">
+                      <Mic className="w-3.5 h-3.5 text-emerald-700" />
+                      Members Voice Chat
+                    </span>
+                    <span className="rounded-lg bg-[#FAF8F2] border border-[#DFC78E] px-2 py-0.5 text-[10px] font-mono-num font-extrabold text-[#9A6816]">
+                      {globalVoiceMembers.length} Online
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={toggleVoiceMic}
+                      className={`py-1.5 px-1.5 rounded-lg text-[10px] font-bold cursor-pointer border flex items-center justify-center gap-1 ${
+                        voiceMicOn
+                          ? 'border-emerald-500 bg-emerald-50 text-emerald-900'
+                          : 'border-[#DFC78E] bg-[#FAF8F2] text-[#2A2218]'
+                      }`}
+                    >
+                      {voiceMicOn ? <Mic className="w-3 h-3" /> : <MicOff className="w-3 h-3" />}
+                      <span>{voiceMicOn ? 'Mic ON' : 'Mic OFF'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (voiceSpeakerMuted) toggleVoiceSpeakerMute();
+                      }}
+                      className={`py-1.5 px-1.5 rounded-lg text-[10px] font-bold cursor-pointer border flex items-center justify-center gap-1 ${
+                        !voiceSpeakerMuted
+                          ? 'border-emerald-500 bg-emerald-50 text-emerald-900'
+                          : 'border-[#DFC78E] bg-[#FAF8F2] text-[#2A2218]'
+                      }`}
+                    >
+                      <Volume2 className="w-3 h-3" />
+                      <span>Speaker</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={toggleVoiceSpeakerMute}
+                      className={`py-1.5 px-1.5 rounded-lg text-[10px] font-bold cursor-pointer border flex items-center justify-center gap-1 ${
+                        voiceSpeakerMuted
+                          ? 'border-red-400 bg-red-50 text-red-800'
+                          : 'border-[#DFC78E] bg-[#FAF8F2] text-[#2A2218]'
+                      }`}
+                    >
+                      <VolumeX className="w-3 h-3" />
+                      <span>{voiceSpeakerMuted ? 'Unmute' : 'Mute All'}</span>
+                    </button>
+                  </div>
+
+                  {voiceMicOn && (
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-2 space-y-1">
+                      <div className="flex items-center justify-between text-[10px] font-bold text-emerald-900">
+                        <span>{voiceIsSpeaking ? 'Speaking live...' : 'Mic active'}</span>
+                        <span className="font-mono-num">{voiceMicLevel}%</span>
+                      </div>
+                      <div className="h-1.5 w-full rounded bg-emerald-100 overflow-hidden">
+                        <div
+                          className="h-full bg-emerald-600 transition-all duration-100"
+                          style={{ width: `${Math.max(4, voiceMicLevel)}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="max-h-44 overflow-y-auto space-y-1.5 pr-0.5">
+                    {globalVoiceMembers.length === 0 ? (
+                      <div className="text-[11px] text-[#5E5242] bg-[#FAF8F2] border border-[#E7DAC0] rounded-xl p-2.5 text-center">
+                        Turn Mic ON to talk live with online members across the game.
+                      </div>
+                    ) : (
+                      globalVoiceMembers.map((member) => {
+                        const isSelf = member.memberId === globalVoiceMemberId;
+                        const isPeerMuted = mutedVoiceMemberIds.includes(member.memberId);
+                        return (
+                          <div
+                            key={member.memberId}
+                            className="flex items-center justify-between gap-2 rounded-xl border border-[#E7DAC0] bg-[#FAF8F2] px-2.5 py-1.5"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className={`w-2 h-2 rounded-full shrink-0 ${
+                                  member.isSpeaking
+                                    ? 'bg-emerald-500 animate-ping'
+                                    : member.micOn
+                                      ? 'bg-emerald-600'
+                                      : 'bg-stone-400'
+                                }`}
+                              />
+                              <div className="min-w-0">
+                                <div className="text-[11px] font-bold text-[#1D1710] truncate">
+                                  {member.displayName} {isSelf ? '(You)' : ''}
+                                </div>
+                                <div className="text-[10px] text-[#5E5242]">
+                                  {member.isSpeaking ? 'Speaking' : member.micOn ? 'Mic ON' : 'Listening'}
+                                </div>
+                              </div>
+                            </div>
+
+                            {!isSelf && (
+                              <button
+                                type="button"
+                                onClick={() => toggleMuteVoiceMember(member.memberId)}
+                                className={`px-2 py-1 rounded-lg text-[10px] font-bold border cursor-pointer shrink-0 ${
+                                  isPeerMuted
+                                    ? 'border-red-300 bg-red-50 text-red-800'
+                                    : 'border-[#DFC78E] bg-white text-[#2A2218] hover:border-[#C58E29]'
+                                }`}
+                              >
+                                {isPeerMuted ? 'Muted' : 'Mute'}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* Audio, Music & Vibration Quick Bar */}
             <div className="relative flex items-center gap-1">
               <button
@@ -434,7 +637,10 @@ export const CasinoLobby: React.FC = () => {
               </button>
 
               <button
-                onClick={() => setShowVolumeMenu((v) => !v)}
+                onClick={() => {
+                  setShowVolumeMenu((v) => !v);
+                  setShowVoiceMenu(false);
+                }}
                 title={t('musicVolume')}
                 aria-label="Open audio & vibration mixer"
                 className={`h-10 px-2 rounded-xl border flex items-center gap-1 text-[11px] font-mono-num font-bold cursor-pointer shrink-0 transition ${

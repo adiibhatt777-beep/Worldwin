@@ -145,9 +145,27 @@ export function getEmailProviderConfigs(): {
       }
     : null;
 
-  const host = process.env.SMTP_HOST?.trim();
-  const user = process.env.SMTP_USER?.trim();
-  const pass = process.env.SMTP_PASS?.trim();
+  const user = (
+    process.env.SMTP_USER ||
+    process.env.GMAIL_USER ||
+    process.env.EMAIL_USER ||
+    ''
+  ).trim();
+  const rawPass = (
+    process.env.SMTP_PASS ||
+    process.env.GMAIL_APP_PASSWORD ||
+    process.env.GMAIL_PASS ||
+    process.env.EMAIL_PASS ||
+    ''
+  ).trim();
+  const explicitHost = process.env.SMTP_HOST?.trim();
+  const inferredGmailHost = /@(gmail|googlemail)\.com$/i.test(user) ? 'smtp.gmail.com' : '';
+  const host = explicitHost || inferredGmailHost;
+  const isGmailHost = /gmail\.com$/i.test(host);
+  const pass =
+    isGmailHost && /^([a-z0-9]{4}\s+){3}[a-z0-9]{4}$/i.test(rawPass)
+      ? rawPass.replace(/\s+/g, '')
+      : rawPass;
   const port = Number(process.env.SMTP_PORT || 465);
   const rawFrom = process.env.SMTP_FROM?.trim();
   const smtpFrom = rawFrom && !/onboarding@resend\.dev/i.test(rawFrom) ? rawFrom : `WORLDWIN <${user}>`;

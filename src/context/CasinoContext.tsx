@@ -44,14 +44,95 @@ import {
   ControlMode,
   LiveServerMessage,
   PublicLiveSnapshot,
+  RoomVoiceMember,
   TigerDragonTableId,
   TigerDragonWinner,
   VoiceAudioIncomingMessage,
+  VoiceRoomId,
 } from '../types/live';
-import { getApiUrl, getFallbackBackendApiUrl, getLiveWsUrl } from '../utils/appUrls';
+import { getApiUrl, getFallbackBackendApiUrl, getLiveWsUrl, isOfficialPublicHost } from '../utils/appUrls';
 import { makeSafeId, sha256Hex } from '../utils/crypto';
+import { computeDeterministicLiveSnapshot } from '../utils/deterministicLiveEngine';
 import { sanitizeQrCodeData, sanitizeQrImageUrl } from '../utils/qr';
 import { casinoSound } from '../utils/sound';
+
+function downsampleTo16k(
+  samples: Float32Array,
+  inSampleRate: number
+): { data: Float32Array; sampleRate: number } {
+  if (!inSampleRate || inSampleRate <= 24000) {
+    return { data: samples, sampleRate: inSampleRate || 16000 };
+  }
+  const targetRate = 16000;
+  const ratio = inSampleRate / targetRate;
+  const newLen = Math.max(1, Math.floor(samples.length / ratio));
+  const out = new Float32Array(newLen);
+  for (let i = 0; i < newLen; i++) {
+    const start = Math.floor(i * ratio);
+    const end = Math.min(samples.length, Math.floor((i + 1) * ratio));
+    let sum = 0;
+    let count = 0;
+    for (let j = start; j < end; j++) {
+      sum += samples[j];
+      count += 1;
+    }
+    out[i] = count > 0 ? sum / count : samples[Math.min(start, samples.length - 1)];
+  }
+  return { data: out, sampleRate: targetRate };
+}
+
+function floatToInt16Base64(samples: Float32Array): string {
+  const buf = new ArrayBuffer(samples.length * 2);
+  const view = new DataView(buf);
+  for (let i = 0; i < samples.length; i++) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+  }
+  const bytes = new Uint8Array(buf);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  return window.btoa(bin);
+}
+
+function int16Base64ToFloat32(b64: string): Float32Array {
+  const bin = window.atob(b64);
+  const len = Math.floor(bin.length / 2);
+  const out = new Float32Array(len);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  const view = new DataView(bytes.buffer);
+  for (let i = 0; i < len; i++) {
+    out[i] = view.getInt16(i * 2, true) / 32768;
+  }
+  return out;
+}
+
+async function fetchVoiceApi<T = Record<string, unknown>>(
+  path: string,
+  init?: RequestInit
+): Promise<T | null> {
+  const urls = [getApiUrl(path)];
+  const fallback = getFallbackBackendApiUrl(path);
+  if (fallback && !urls.includes(fallback)) {
+    urls.push(fallback);
+  }
+  for (const url of urls) {
+    try {
+      const resp = await fetch(url, init);
+      const ct = resp.headers.get('content-type') || '';
+      if (resp.ok && ct.includes('application/json')) {
+        return (await resp.json()) as T;
+      }
+    } catch {
+      // Try next endpoint
+    }
+  }
+  return null;
+}
 
 export const CASINO_GAMES: GameMeta[] = [
   { id: 'tiger_dragon', titleKey: 'Tiger Dragon', fallbackTitle: 'Tiger Dragon', category: 'players', hot: true, accentFrom: '#DC2626', accentTo: '#991B1B' },
@@ -271,7 +352,7 @@ interface CasinoContextValue {
   adminBroadcastNotice: (title: string, body: string, category: NoticeMessage['category']) => Promise<boolean>;
   adminReplyTicket: (ticketId: string, reply: string, resolve: boolean) => Promise<boolean>;
   adminUpdateSettings: (next: Partial<CasinoSettings>) => Promise<boolean>;
-  // Real-time synchronized server state & Dragon vs Tiger voice rooms
+  // Real-time synchronized server state, global voice chat & Dragon vs Tiger voice rooms
   liveState: PublicLiveSnapshot | null;
   adminPreview: AdminLivePreview | null;
   tdJoinedTableId: TigerDragonTableId | null;
@@ -279,9 +360,20 @@ interface CasinoContextValue {
   tdRoomError: string | null;
   joinTigerDragonTable: (tableId: TigerDragonTableId) => void;
   leaveTigerDragonTable: () => void;
-  sendVoiceState: (micOn: boolean, isSpeaking?: boolean) => void;
-  sendVoiceAudio: (sampleRate: number, pcm16B64: string) => void;
+  sendVoiceState: (micOn: boolean, isSpeaking?: boolean, roomId?: VoiceRoomId) => void;
+  sendVoiceAudio: (sampleRate: number, pcm16B64: string, roomId?: VoiceRoomId) => void;
   subscribeVoiceAudio: (handler: (packet: VoiceAudioIncomingMessage) => void) => () => void;
+  globalVoiceMembers: RoomVoiceMember[];
+  globalVoiceMemberId: string | null;
+  voiceMicOn: boolean;
+  voiceIsSpeaking: boolean;
+  voiceMicLevel: number;
+  voiceSpeakerMuted: boolean;
+  mutedVoiceMemberIds: string[];
+  toggleVoiceMic: () => Promise<void>;
+  stopVoiceMic: () => void;
+  toggleVoiceSpeakerMute: () => void;
+  toggleMuteVoiceMember: (memberId: string) => void;
   sendAdminLiveControl: (payload: {
     target: 'tiger_dragon' | 'aviator' | AutoTableId;
     tableId?: TigerDragonTableId;
@@ -340,7 +432,9 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [adminRounds, setAdminRounds] = useState<GameRound[]>([]);
   const [adminLoading, setAdminLoading] = useState(false);
 
-  const [liveState, setLiveState] = useState<PublicLiveSnapshot | null>(null);
+  const [liveState, setLiveState] = useState<PublicLiveSnapshot | null>(() =>
+    computeDeterministicLiveSnapshot(Date.now())
+  );
   const [adminPreview, setAdminPreview] = useState<AdminLivePreview | null>(null);
   const [tdJoinedTableId, setTdJoinedTableId] = useState<TigerDragonTableId | null>(null);
   const [tdRoomMemberId, setTdRoomMemberId] = useState<string | null>(null);
@@ -349,6 +443,33 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const displayNameRef = useRef<string>('RoyalPlayer');
   const voiceAudioListenersRef = useRef<Set<(packet: VoiceAudioIncomingMessage) => void>>(new Set());
   const wsRef = useRef<WebSocket | null>(null);
+  const lastWsStateAtRef = useRef<number>(0);
+
+  // Global Voice Chat state & audio refs
+  const [globalVoiceMemberId, setGlobalVoiceMemberId] = useState<string | null>(null);
+  const [httpVoiceMembers, setHttpVoiceMembers] = useState<RoomVoiceMember[]>([]);
+  const [voiceMicOn, setVoiceMicOn] = useState(false);
+  const [voiceIsSpeaking, setVoiceIsSpeaking] = useState(false);
+  const [voiceMicLevel, setVoiceMicLevel] = useState(0);
+  const [voiceSpeakerMuted, setVoiceSpeakerMuted] = useState(false);
+  const [mutedVoiceMemberIds, setMutedVoiceMemberIds] = useState<string[]>([]);
+  const voiceSpeakerMutedRef = useRef(voiceSpeakerMuted);
+  voiceSpeakerMutedRef.current = voiceSpeakerMuted;
+  const mutedVoiceMemberSetRef = useRef<Set<string>>(new Set());
+  mutedVoiceMemberSetRef.current = new Set(mutedVoiceMemberIds);
+  const voiceMediaStreamRef = useRef<MediaStream | null>(null);
+  const voiceMediaSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
+  const voiceSilentGainRef = useRef<GainNode | null>(null);
+  const voiceCaptureCtxRef = useRef<AudioContext | null>(null);
+  const voiceProcessorRef = useRef<ScriptProcessorNode | null>(null);
+  const voicePlaybackCtxRef = useRef<AudioContext | null>(null);
+  const voiceNextPlayTimeRef = useRef<number>(0);
+  const voiceLastSpeakSentRef = useRef<boolean>(false);
+  const voiceLastLevelAtRef = useRef<number>(0);
+  const httpVoiceMemberIdRef = useRef<string | null>(null);
+  const httpVoiceJoinPromiseRef = useRef<Promise<string | null> | null>(null);
+  const httpVoiceSeqRef = useRef<number>(0);
+  const httpVoiceLastAudioAtRef = useRef<number>(0);
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const knownNoticeIds = useRef<Set<string>>(new Set());
@@ -819,7 +940,7 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
   }, []);
 
-  // Sync Classic Romantic Background Music volume & mute preference + auto-unlock on first gesture
+  // Sync Turkish Anatolia Background Music volume & mute preference + auto-unlock on first gesture
   useEffect(() => {
     casinoSound.bgMusicVolume = bgMusicVolume;
     casinoSound.setBgMusicMuted(bgMusicMuted);
@@ -832,9 +953,13 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       casinoSound.startBgMusic();
     };
     window.addEventListener('pointerdown', unlock, { once: true });
+    window.addEventListener('touchstart', unlock, { once: true });
+    window.addEventListener('click', unlock, { once: true });
     window.addEventListener('keydown', unlock, { once: true });
     return () => {
       window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('touchstart', unlock);
+      window.removeEventListener('click', unlock);
       window.removeEventListener('keydown', unlock);
     };
   }, [bgMusicMuted, bgMusicVolume]);
@@ -885,6 +1010,10 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     if (profile?.displayName) {
       displayNameRef.current = profile.displayName;
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'voice_join', displayName: profile.displayName }));
+      }
     }
   }, [profile?.displayName]);
 
@@ -1883,11 +2012,26 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [isAdmin, settings, notifyToast]
   );
 
-  // Connect to live authoritative WebSocket server for synchronized games & Admin previews
+  // Connect to live authoritative WebSocket server + deterministic wall-clock fallback when WS is unavailable
   useEffect(() => {
     if (typeof window === 'undefined') return;
     let closed = false;
     let reconnectTimer: number | null = null;
+    let retryDelayMs = 1500;
+
+    // 200ms local wall-clock auto-play loop whenever WebSocket stream is offline (e.g. static Vercel hosts)
+    const fallbackTickTimer = window.setInterval(() => {
+      if (closed) return;
+      if (Date.now() - lastWsStateAtRef.current > 1500) {
+        setLiveState(computeDeterministicLiveSnapshot(Date.now()));
+      }
+    }, 200);
+
+    const hasExplicitRemoteLiveServer = Boolean(
+      (typeof import.meta !== 'undefined' && import.meta.env?.VITE_WS_URL?.trim()) ||
+        (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE_URL?.trim())
+    );
+    const onStaticPublicHostWithoutDedicatedWs = isOfficialPublicHost() && !hasExplicitRemoteLiveServer;
 
     const sendWsAuth = async (ws: WebSocket) => {
       if (ws.readyState !== WebSocket.OPEN) return;
@@ -1904,13 +2048,20 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
 
     const connect = () => {
-      if (closed) return;
+      if (closed || onStaticPublicHostWithoutDedicatedWs) return;
       const wsUrl = getLiveWsUrl();
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
       ws.onopen = () => {
+        retryDelayMs = 1500;
         sendWsAuth(ws);
+        ws.send(
+          JSON.stringify({
+            type: 'voice_join',
+            displayName: displayNameRef.current,
+          })
+        );
         if (desiredTdTableRef.current) {
           ws.send(
             JSON.stringify({
@@ -1926,6 +2077,7 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         try {
           const msg = JSON.parse(String(evt.data)) as LiveServerMessage;
           if (msg.type === 'state') {
+            lastWsStateAtRef.current = Date.now();
             setLiveState(msg.publicState);
             setAdminPreview(msg.adminPreview ?? null);
           } else if (msg.type === 'td_join_result') {
@@ -1937,8 +2089,13 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               setTdRoomError(msg.error || 'Could not join table.');
               notifyToast(msg.error || 'Table is currently full.', 'red');
             }
+          } else if (msg.type === 'voice_join_result') {
+            if (msg.ok && msg.roomId === 'global') {
+              setGlobalVoiceMemberId(msg.memberId || null);
+            }
           } else if (msg.type === 'voice_audio') {
             voiceAudioListenersRef.current.forEach((cb) => cb(msg));
+            playGlobalVoicePacketRef.current(msg);
           }
         } catch {
           // Ignore malformed message
@@ -1947,23 +2104,32 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       ws.onclose = () => {
         wsRef.current = null;
-        if (!closed) {
-          reconnectTimer = window.setTimeout(connect, 1500);
+        if (!closed && !onStaticPublicHostWithoutDedicatedWs) {
+          reconnectTimer = window.setTimeout(connect, retryDelayMs);
+          retryDelayMs = Math.min(30000, Math.round(retryDelayMs * 1.8));
         }
       };
     };
 
-    connect();
-    // Initial REST fetch fallback
-    fetch(getApiUrl('/api/live/state'))
-      .then((r) => (r.ok ? r.json() : fetch(getFallbackBackendApiUrl('/api/live/state')).then((fb) => (fb.ok ? fb.json() : null))))
-      .then((data) => {
-        if (data?.publicState) setLiveState(data.publicState);
-      })
-      .catch(() => {});
+    if (!onStaticPublicHostWithoutDedicatedWs) {
+      connect();
+      fetch(getApiUrl('/api/live/state'))
+        .then((r) => {
+          const ct = r.headers.get('content-type') || '';
+          return r.ok && ct.includes('application/json') ? r.json() : null;
+        })
+        .then((data) => {
+          if (data?.publicState) {
+            lastWsStateAtRef.current = Date.now();
+            setLiveState(data.publicState);
+          }
+        })
+        .catch(() => {});
+    }
 
     return () => {
       closed = true;
+      window.clearInterval(fallbackTickTimer);
       if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
       wsRef.current?.close();
     };
@@ -2016,19 +2182,154 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, []);
 
-  const sendVoiceState = useCallback((micOn: boolean, isSpeaking = false) => {
-    const ws = wsRef.current;
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'voice_state', micOn, isSpeaking }));
+  const playGlobalVoicePacket = useCallback((msg: VoiceAudioIncomingMessage) => {
+    if (
+      msg.tableId !== 'global' ||
+      voiceSpeakerMutedRef.current ||
+      mutedVoiceMemberSetRef.current.has(msg.fromMemberId)
+    ) {
+      return;
+    }
+    try {
+      if (!voicePlaybackCtxRef.current) {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtx) {
+          voicePlaybackCtxRef.current = new AudioCtx();
+        }
+      }
+      const ctx = voicePlaybackCtxRef.current;
+      if (!ctx) return;
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
+      const floatData = int16Base64ToFloat32(msg.pcm16B64);
+      if (floatData.length === 0) return;
+
+      const audioBuf = ctx.createBuffer(1, floatData.length, msg.sampleRate || 16000);
+      audioBuf.getChannelData(0).set(floatData);
+      const src = ctx.createBufferSource();
+      src.buffer = audioBuf;
+      src.connect(ctx.destination);
+      const now = ctx.currentTime;
+      const startAt = Math.max(now + 0.02, voiceNextPlayTimeRef.current);
+      src.start(startAt);
+      voiceNextPlayTimeRef.current = startAt + audioBuf.duration;
+    } catch {
+      // Ignore audio decode errors
     }
   }, []);
 
-  const sendVoiceAudio = useCallback((sampleRate: number, pcm16B64: string) => {
-    const ws = wsRef.current;
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'voice_audio', sampleRate, pcm16B64 }));
-    }
+  const playGlobalVoicePacketRef = useRef(playGlobalVoicePacket);
+  playGlobalVoicePacketRef.current = playGlobalVoicePacket;
+
+  const ensureHttpVoiceJoined = useCallback(async (): Promise<string | null> => {
+    if (httpVoiceMemberIdRef.current) return httpVoiceMemberIdRef.current;
+    if (httpVoiceJoinPromiseRef.current) return httpVoiceJoinPromiseRef.current;
+
+    httpVoiceJoinPromiseRef.current = (async () => {
+      const res = await fetchVoiceApi<{
+        ok?: boolean;
+        memberId?: string;
+        members?: RoomVoiceMember[];
+        latestSeq?: number;
+      }>('/api/voice/join', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          memberId: httpVoiceMemberIdRef.current,
+          displayName: displayNameRef.current,
+        }),
+      });
+      if (res?.ok && res.memberId) {
+        httpVoiceMemberIdRef.current = res.memberId;
+        setGlobalVoiceMemberId((prev) => prev || res.memberId || null);
+        if (Array.isArray(res.members)) setHttpVoiceMembers(res.members);
+        if (typeof res.latestSeq === 'number') httpVoiceSeqRef.current = res.latestSeq;
+        return res.memberId;
+      }
+      return null;
+    })().finally(() => {
+      httpVoiceJoinPromiseRef.current = null;
+    });
+
+    return httpVoiceJoinPromiseRef.current;
   }, []);
+
+  const sendVoiceState = useCallback(
+    (micOn: boolean, isSpeaking = false, roomId?: VoiceRoomId) => {
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(
+          JSON.stringify(
+            roomId
+              ? { type: 'voice_state', roomId, micOn, isSpeaking }
+              : { type: 'voice_state', micOn, isSpeaking }
+          )
+        );
+        return;
+      }
+      if (roomId === 'global' || !roomId) {
+        const sendHttpState = (memberId: string) => {
+          void fetchVoiceApi<{ ok?: boolean; members?: RoomVoiceMember[] }>('/api/voice/state', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              memberId,
+              displayName: displayNameRef.current,
+              micOn,
+              isSpeaking,
+            }),
+          }).then((res) => {
+            if (res?.ok && Array.isArray(res.members)) {
+              setHttpVoiceMembers(res.members);
+            }
+          });
+        };
+        if (httpVoiceMemberIdRef.current) {
+          sendHttpState(httpVoiceMemberIdRef.current);
+        } else {
+          void ensureHttpVoiceJoined().then((id) => {
+            if (id) sendHttpState(id);
+          });
+        }
+      }
+    },
+    [ensureHttpVoiceJoined]
+  );
+
+  const sendVoiceAudio = useCallback(
+    (sampleRate: number, pcm16B64: string, roomId?: VoiceRoomId) => {
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(
+          JSON.stringify(
+            roomId
+              ? { type: 'voice_audio', roomId, sampleRate, pcm16B64 }
+              : { type: 'voice_audio', sampleRate, pcm16B64 }
+          )
+        );
+        return;
+      }
+      if ((roomId === 'global' || !roomId) && httpVoiceMemberIdRef.current) {
+        const now = Date.now();
+        if (now - httpVoiceLastAudioAtRef.current < 110) return;
+        httpVoiceLastAudioAtRef.current = now;
+        void fetchVoiceApi('/api/voice/audio', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            memberId: httpVoiceMemberIdRef.current,
+            displayName: displayNameRef.current,
+            sampleRate,
+            pcm16B64,
+          }),
+        });
+      }
+    },
+    []
+  );
 
   const subscribeVoiceAudio = useCallback((handler: (packet: VoiceAudioIncomingMessage) => void) => {
     voiceAudioListenersRef.current.add(handler);
@@ -2036,6 +2337,290 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       voiceAudioListenersRef.current.delete(handler);
     };
   }, []);
+
+  const stopVoiceMic = useCallback(() => {
+    try {
+      voiceProcessorRef.current?.disconnect();
+    } catch {
+      // Ignore
+    }
+    voiceProcessorRef.current = null;
+    try {
+      voiceMediaSourceRef.current?.disconnect();
+    } catch {
+      // Ignore
+    }
+    voiceMediaSourceRef.current = null;
+    try {
+      voiceSilentGainRef.current?.disconnect();
+    } catch {
+      // Ignore
+    }
+    voiceSilentGainRef.current = null;
+    try {
+      voiceCaptureCtxRef.current?.close();
+    } catch {
+      // Ignore
+    }
+    voiceCaptureCtxRef.current = null;
+    if (voiceMediaStreamRef.current) {
+      voiceMediaStreamRef.current.getTracks().forEach((tr) => tr.stop());
+      voiceMediaStreamRef.current = null;
+    }
+    setVoiceMicOn(false);
+    setVoiceIsSpeaking(false);
+    setVoiceMicLevel(0);
+    voiceLastSpeakSentRef.current = false;
+    sendVoiceState(false, false, 'global');
+  }, [sendVoiceState]);
+
+  useEffect(() => {
+    if (!firebaseUser) {
+      stopVoiceMic();
+      if (httpVoiceMemberIdRef.current) {
+        const id = httpVoiceMemberIdRef.current;
+        httpVoiceMemberIdRef.current = null;
+        void fetchVoiceApi('/api/voice/leave', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ memberId: id }),
+        });
+      }
+      setHttpVoiceMembers([]);
+      setGlobalVoiceMemberId(null);
+    }
+  }, [firebaseUser, stopVoiceMic]);
+
+  // HTTP Voice Poll fallback whenever WebSocket is offline/connecting
+  useEffect(() => {
+    if (typeof window === 'undefined' || !firebaseUser) return;
+    let cancelled = false;
+    let timerId: number | null = null;
+
+    const scheduleNext = (delayMs: number) => {
+      if (cancelled) return;
+      timerId = window.setTimeout(runPoll, delayMs);
+    };
+
+    const runPoll = async () => {
+      if (cancelled) return;
+      const wsOpen = wsRef.current?.readyState === WebSocket.OPEN;
+      if (wsOpen) {
+        scheduleNext(1500);
+        return;
+      }
+      if (!httpVoiceMemberIdRef.current) {
+        await ensureHttpVoiceJoined();
+      }
+      const memberId = httpVoiceMemberIdRef.current;
+      if (memberId) {
+        const res = await fetchVoiceApi<{
+          ok?: boolean;
+          members?: RoomVoiceMember[];
+          packets?: VoiceAudioIncomingMessage[];
+          latestSeq?: number;
+        }>(`/api/voice/poll?memberId=${encodeURIComponent(memberId)}&sinceSeq=${httpVoiceSeqRef.current}`);
+        if (!cancelled && res?.ok) {
+          if (Array.isArray(res.members)) setHttpVoiceMembers(res.members);
+          if (typeof res.latestSeq === 'number') httpVoiceSeqRef.current = res.latestSeq;
+          if (Array.isArray(res.packets)) {
+            res.packets.forEach((pkt) => playGlobalVoicePacketRef.current(pkt));
+          }
+          const activeTalker = Boolean(voiceMicOn || res.members?.some((m) => m.micOn));
+          scheduleNext(activeTalker ? 260 : 1200);
+          return;
+        }
+      }
+      scheduleNext(1500);
+    };
+
+    scheduleNext(400);
+    return () => {
+      cancelled = true;
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
+  }, [firebaseUser, voiceMicOn, ensureHttpVoiceJoined]);
+
+  useEffect(() => {
+    return () => {
+      stopVoiceMic();
+      try {
+        voicePlaybackCtxRef.current?.close();
+      } catch {
+        // Ignore
+      }
+      voicePlaybackCtxRef.current = null;
+    };
+  }, [stopVoiceMic]);
+
+  const toggleVoiceMic = useCallback(async () => {
+    if (voiceMicOn) {
+      stopVoiceMic();
+      notifyToast('Mic OFF (Muted).', 'gold');
+      return;
+    }
+
+    if (typeof window !== 'undefined' && !window.isSecureContext) {
+      notifyToast('Microphone requires a secure HTTPS link.', 'red');
+      return;
+    }
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      notifyToast('Microphone is not supported on this browser.', 'red');
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+      voiceMediaStreamRef.current = stream;
+
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) {
+        stopVoiceMic();
+        notifyToast('Web Audio is not supported on this browser.', 'red');
+        return;
+      }
+
+      // Unlock playback context inside user tap gesture on mobile Safari/Android
+      if (!voicePlaybackCtxRef.current) {
+        try {
+          voicePlaybackCtxRef.current = new AudioCtx();
+        } catch {
+          // Ignore playback unlock failure
+        }
+      }
+      if (voicePlaybackCtxRef.current?.state === 'suspended') {
+        voicePlaybackCtxRef.current.resume().catch(() => {});
+      }
+
+      let ctx: AudioContext;
+      try {
+        ctx = new AudioCtx({ sampleRate: 16000 });
+      } catch {
+        ctx = new AudioCtx();
+      }
+      if (ctx.state === 'suspended') {
+        await ctx.resume();
+      }
+      voiceCaptureCtxRef.current = ctx;
+
+      const source = ctx.createMediaStreamSource(stream);
+      const processor = ctx.createScriptProcessor(2048, 1, 1);
+      const silentGain = ctx.createGain();
+      silentGain.gain.value = 0;
+
+      voiceMediaSourceRef.current = source;
+      voiceProcessorRef.current = processor;
+      voiceSilentGainRef.current = silentGain;
+
+      source.connect(processor);
+      processor.connect(silentGain);
+      silentGain.connect(ctx.destination);
+
+      setVoiceMicOn(true);
+
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'voice_join', displayName: displayNameRef.current }));
+        sendVoiceState(true, false, 'global');
+        notifyToast('Mic ON — members in the game can hear you!', 'green');
+      } else {
+        const joinedId = await ensureHttpVoiceJoined();
+        sendVoiceState(true, false, 'global');
+        notifyToast(
+          joinedId
+            ? 'Mic ON — members in the game can hear you!'
+            : 'Mic ON — waiting for voice relay server...',
+          joinedId ? 'green' : 'gold'
+        );
+      }
+
+      processor.onaudioprocess = (ev) => {
+        const rawInput = ev.inputBuffer.getChannelData(0);
+        let sumSq = 0;
+        for (let i = 0; i < rawInput.length; i++) {
+          sumSq += rawInput[i] * rawInput[i];
+        }
+        const rms = Math.sqrt(sumSq / rawInput.length);
+        const speakingNow = rms > 0.012;
+        const now = Date.now();
+        if (now - voiceLastLevelAtRef.current > 120) {
+          voiceLastLevelAtRef.current = now;
+          setVoiceMicLevel(Math.min(100, Math.round(rms * 450)));
+        }
+
+        if (speakingNow !== voiceLastSpeakSentRef.current) {
+          voiceLastSpeakSentRef.current = speakingNow;
+          setVoiceIsSpeaking(speakingNow);
+          sendVoiceState(true, speakingNow, 'global');
+        }
+
+        if (rms > 0.007) {
+          const { data, sampleRate } = downsampleTo16k(rawInput, ctx.sampleRate || 16000);
+          const b64 = floatToInt16Base64(data);
+          sendVoiceAudio(sampleRate, b64, 'global');
+        }
+      };
+    } catch (err) {
+      stopVoiceMic();
+      const errName = err instanceof Error ? err.name : '';
+      const msg =
+        errName === 'NotAllowedError' || errName === 'PermissionDeniedError'
+          ? 'Microphone permission denied. Please allow Mic access in browser settings.'
+          : err instanceof Error
+            ? err.message
+            : 'Could not start microphone. Please allow mic access.';
+      notifyToast(msg, 'red');
+    }
+  }, [voiceMicOn, stopVoiceMic, sendVoiceState, sendVoiceAudio, ensureHttpVoiceJoined, notifyToast]);
+
+  const toggleVoiceSpeakerMute = useCallback(() => {
+    setVoiceSpeakerMuted((prev) => {
+      const next = !prev;
+      if (!next) {
+        if (!voicePlaybackCtxRef.current) {
+          const AudioCtx =
+            window.AudioContext ||
+            (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+          if (AudioCtx) {
+            try {
+              voicePlaybackCtxRef.current = new AudioCtx();
+            } catch {
+              // Ignore
+            }
+          }
+        }
+        if (voicePlaybackCtxRef.current?.state === 'suspended') {
+          voicePlaybackCtxRef.current.resume().catch(() => {});
+        }
+      }
+      notifyToast(
+        next ? 'Speaker Muted — member voices silenced.' : 'Speaker ON — hearing live member voices.',
+        next ? 'gold' : 'green'
+      );
+      return next;
+    });
+  }, [notifyToast]);
+
+  const toggleMuteVoiceMember = useCallback((memberId: string) => {
+    setMutedVoiceMemberIds((prev) =>
+      prev.includes(memberId) ? prev.filter((id) => id !== memberId) : [...prev, memberId]
+    );
+  }, []);
+
+  const globalVoiceMembers = useMemo(() => {
+    const wsMembers = liveState?.globalVoiceMembers;
+    if (wsMembers && wsMembers.length > 0) return wsMembers;
+    return httpVoiceMembers;
+  }, [liveState?.globalVoiceMembers, httpVoiceMembers]);
 
   const sendAdminLiveControl = useCallback(
     async (payload: {
@@ -2163,6 +2748,17 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       sendVoiceState,
       sendVoiceAudio,
       subscribeVoiceAudio,
+      globalVoiceMembers,
+      globalVoiceMemberId,
+      voiceMicOn,
+      voiceIsSpeaking,
+      voiceMicLevel,
+      voiceSpeakerMuted,
+      mutedVoiceMemberIds,
+      toggleVoiceMic,
+      stopVoiceMic,
+      toggleVoiceSpeakerMute,
+      toggleMuteVoiceMember,
       sendAdminLiveControl,
     }),
     [
@@ -2248,6 +2844,17 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       sendVoiceState,
       sendVoiceAudio,
       subscribeVoiceAudio,
+      globalVoiceMembers,
+      globalVoiceMemberId,
+      voiceMicOn,
+      voiceIsSpeaking,
+      voiceMicLevel,
+      voiceSpeakerMuted,
+      mutedVoiceMemberIds,
+      toggleVoiceMic,
+      stopVoiceMic,
+      toggleVoiceSpeakerMute,
+      toggleMuteVoiceMember,
       sendAdminLiveControl,
     ]
   );

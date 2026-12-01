@@ -10,6 +10,7 @@ export interface LiveCard {
 export type TigerDragonWinner = 'tiger' | 'dragon' | 'tie';
 export type TigerDragonPhase = 'betting' | 'bet_closed' | 'reveal';
 export type TigerDragonTableId = 'table_1' | 'table_2';
+export type VoiceRoomId = 'global' | TigerDragonTableId;
 
 export interface RoomVoiceMember {
   memberId: string;
@@ -116,6 +117,7 @@ export interface AdminAutoTablePreview {
 export interface PublicLiveSnapshot {
   serverTime: number;
   connectedPlayers: number;
+  globalVoiceMembers?: RoomVoiceMember[];
   tigerDragon: PublicTigerDragonState;
   tigerDragonTables: Record<TigerDragonTableId, PublicTigerDragonTableState>;
   aviator: PublicAviatorState;
@@ -131,7 +133,7 @@ export interface AdminLivePreview {
 
 export interface VoiceAudioIncomingMessage {
   type: 'voice_audio';
-  tableId: TigerDragonTableId;
+  tableId: VoiceRoomId;
   fromMemberId: string;
   displayName: string;
   sampleRate: number;
@@ -146,6 +148,13 @@ export interface TdJoinResultMessage {
   error?: string;
 }
 
+export interface VoiceJoinResultMessage {
+  type: 'voice_join_result';
+  ok: boolean;
+  roomId: VoiceRoomId;
+  memberId: string;
+}
+
 export type LiveServerMessage =
   | {
       type: 'state';
@@ -153,4 +162,5 @@ export type LiveServerMessage =
       adminPreview?: AdminLivePreview | null;
     }
   | VoiceAudioIncomingMessage
-  | TdJoinResultMessage;
+  | TdJoinResultMessage
+  | VoiceJoinResultMessage;

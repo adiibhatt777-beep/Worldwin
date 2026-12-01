@@ -15,14 +15,6 @@
   ],
   "rewrites": [
     {
-      "source": "/api/live/:path*",
-      "destination": "https://ais-pre-rvl264mcnawqfydwwqmgjb-14466554242.asia-northeast1.run.app/api/live/:path*"
-    },
-    {
-      "source": "/api/admin/:path*",
-      "destination": "https://ais-pre-rvl264mcnawqfydwwqmgjb-14466554242.asia-northeast1.run.app/api/admin/:path*"
-    },
-    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }

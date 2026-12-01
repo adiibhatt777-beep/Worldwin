@@ -114,7 +114,7 @@ export const SettingsModal: React.FC<{
           </div>
         </div>
 
-        {/* Classic Romantic Background Music & Full High Volume Control */}
+        {/* Turkish Anatolia Background Music & Full High Volume Control */}
         <div className="rounded-xl border border-rose-500/35 bg-gradient-to-br from-rose-950/40 via-black/50 to-amber-950/30 p-4 space-y-3">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-2">

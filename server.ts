@@ -23,6 +23,7 @@ import type {
   TigerDragonTableId,
   TigerDragonWinner,
   VoiceAudioIncomingMessage,
+  VoiceJoinResultMessage,
 } from './src/types/live.ts';
 
 const PORT = 3000;
@@ -647,7 +648,8 @@ class LiveCasinoEngine {
 
   public getPublicState(
     connectedPlayers: number,
-    tdRoomMembers: Record<TigerDragonTableId, RoomVoiceMember[]> = { table_1: [], table_2: [] }
+    tdRoomMembers: Record<TigerDragonTableId, RoomVoiceMember[]> = { table_1: [], table_2: [] },
+    globalVoiceMembers: RoomVoiceMember[] = []
   ): PublicLiveSnapshot {
     const now = Date.now();
     const tdTablesOut = {} as Record<TigerDragonTableId, PublicTigerDragonTableState>;
@@ -715,6 +717,7 @@ class LiveCasinoEngine {
     return {
       serverTime: now,
       connectedPlayers,
+      globalVoiceMembers,
       tigerDragon: tdTablesOut.table_1,
       tigerDragonTables: tdTablesOut,
       aviator: {
@@ -1101,9 +1104,27 @@ function getEmailProviderConfigs() {
       }
     : null;
 
-  const host = process.env.SMTP_HOST?.trim();
-  const user = process.env.SMTP_USER?.trim();
-  const pass = process.env.SMTP_PASS?.trim();
+  const user = (
+    process.env.SMTP_USER ||
+    process.env.GMAIL_USER ||
+    process.env.EMAIL_USER ||
+    ''
+  ).trim();
+  const rawPass = (
+    process.env.SMTP_PASS ||
+    process.env.GMAIL_APP_PASSWORD ||
+    process.env.GMAIL_PASS ||
+    process.env.EMAIL_PASS ||
+    ''
+  ).trim();
+  const explicitHost = process.env.SMTP_HOST?.trim();
+  const inferredGmailHost = /@(gmail|googlemail)\.com$/i.test(user) ? 'smtp.gmail.com' : '';
+  const host = explicitHost || inferredGmailHost;
+  const isGmailHost = /gmail\.com$/i.test(host);
+  const pass =
+    isGmailHost && /^([a-z0-9]{4}\s+){3}[a-z0-9]{4}$/i.test(rawPass)
+      ? rawPass.replace(/\s+/g, '')
+      : rawPass;
   const port = Number(process.env.SMTP_PORT || 465);
   const rawFrom = process.env.SMTP_FROM?.trim();
   const smtpFrom = rawFrom && !/onboarding@resend\.dev/i.test(rawFrom) ? rawFrom : `WORLDWIN <${user}>`;
@@ -1306,6 +1327,34 @@ async function startServer() {
     table_1: new Map(),
     table_2: new Map(),
   };
+  const globalVoiceRoom = new Map<WebSocket, InternalRoomMember>();
+  const httpVoiceMembers = new Map<string, RoomVoiceMember & { lastSeenAt: number }>();
+  const globalVoiceAudioQueue: Array<VoiceAudioIncomingMessage & { seq: number; ts: number }> = [];
+  let globalVoiceAudioSeq = 0;
+
+  function pruneHttpVoiceState() {
+    const cutoff = Date.now() - 20000;
+    let changed = false;
+    httpVoiceMembers.forEach((m, id) => {
+      if (m.lastSeenAt < cutoff) {
+        httpVoiceMembers.delete(id);
+        changed = true;
+      }
+    });
+    const audioCutoff = Date.now() - 6000;
+    while (globalVoiceAudioQueue.length > 0 && (globalVoiceAudioQueue[0].ts < audioCutoff || globalVoiceAudioQueue.length > 140)) {
+      globalVoiceAudioQueue.shift();
+    }
+    return changed;
+  }
+
+  function pushGlobalVoiceAudioPacket(packet: VoiceAudioIncomingMessage) {
+    globalVoiceAudioSeq += 1;
+    globalVoiceAudioQueue.push({ ...packet, seq: globalVoiceAudioSeq, ts: Date.now() });
+    if (globalVoiceAudioQueue.length > 140) {
+      globalVoiceAudioQueue.shift();
+    }
+  }
 
   function getRoomSnapshotMembers(): Record<TigerDragonTableId, RoomVoiceMember[]> {
     return {
@@ -1326,8 +1375,34 @@ async function startServer() {
     };
   }
 
+  function getGlobalVoiceMembers(): RoomVoiceMember[] {
+    pruneHttpVoiceState();
+    const byId = new Map<string, RoomVoiceMember>();
+    globalVoiceRoom.forEach((m) => {
+      byId.set(m.memberId, {
+        memberId: m.memberId,
+        displayName: m.displayName,
+        micOn: m.micOn,
+        isSpeaking: m.isSpeaking,
+        joinedAt: m.joinedAt,
+      });
+    });
+    httpVoiceMembers.forEach((m) => {
+      if (!byId.has(m.memberId)) {
+        byId.set(m.memberId, {
+          memberId: m.memberId,
+          displayName: m.displayName,
+          micOn: m.micOn,
+          isSpeaking: m.isSpeaking,
+          joinedAt: m.joinedAt,
+        });
+      }
+    });
+    return Array.from(byId.values());
+  }
+
   function broadcastLiveSnapshot() {
-    const pub = engine.getPublicState(wss.clients.size, getRoomSnapshotMembers());
+    const pub = engine.getPublicState(wss.clients.size, getRoomSnapshotMembers(), getGlobalVoiceMembers());
     let cachedAdminPreview: AdminLivePreview | null = null;
     wss.clients.forEach((client) => {
       if (client.readyState !== WebSocket.OPEN) return;
@@ -1358,12 +1433,14 @@ async function startServer() {
     clientMemberIdMap.set(ws, connMemberId);
 
     // Send immediate initial live state snapshot (chat is disabled for safety)
-    const pub = engine.getPublicState(wss.clients.size, getRoomSnapshotMembers());
+    const pub = engine.getPublicState(wss.clients.size, getRoomSnapshotMembers(), getGlobalVoiceMembers());
     const msg: LiveServerMessage = { type: 'state', publicState: pub, adminPreview: null };
     ws.send(JSON.stringify(msg));
 
     ws.on('close', () => {
-      if (removeSocketFromRooms(ws)) {
+      const removedTd = removeSocketFromRooms(ws);
+      const removedGlobal = globalVoiceRoom.delete(ws);
+      if (removedTd || removedGlobal) {
         broadcastLiveSnapshot();
       }
     });
@@ -1374,6 +1451,7 @@ async function startServer() {
           type?: string;
           token?: string;
           tableId?: string;
+          roomId?: string;
           displayName?: string;
           vipLevel?: number;
           gameTag?: string;
@@ -1389,7 +1467,7 @@ async function startServer() {
           clientAdminMap.set(ws, isAdmin);
           const payload: LiveServerMessage = {
             type: 'state',
-            publicState: engine.getPublicState(wss.clients.size, getRoomSnapshotMembers()),
+            publicState: engine.getPublicState(wss.clients.size, getRoomSnapshotMembers(), getGlobalVoiceMembers()),
             adminPreview: isAdmin ? engine.getAdminPreview() : null,
           };
           if (ws.readyState === WebSocket.OPEN) {
@@ -1397,9 +1475,40 @@ async function startServer() {
           }
         } else if (parsed.type === 'signout') {
           clientAdminMap.set(ws, false);
-          if (removeSocketFromRooms(ws)) {
+          const removedTd = removeSocketFromRooms(ws);
+          const removedGlobal = globalVoiceRoom.delete(ws);
+          if (removedTd || removedGlobal) {
             broadcastLiveSnapshot();
           }
+        } else if (parsed.type === 'voice_join') {
+          const memberId = clientMemberIdMap.get(ws) || crypto.randomUUID().slice(0, 10);
+          const safeName =
+            typeof parsed.displayName === 'string' && parsed.displayName.trim()
+              ? parsed.displayName.trim().slice(0, 32)
+              : `Player_${memberId.slice(0, 4)}`;
+          const existing = globalVoiceRoom.get(ws);
+          if (existing) {
+            existing.displayName = safeName;
+          } else {
+            globalVoiceRoom.set(ws, {
+              ws,
+              memberId,
+              displayName: safeName,
+              micOn: false,
+              isSpeaking: false,
+              joinedAt: Date.now(),
+              audioWindowStart: Date.now(),
+              audioPacketsInWindow: 0,
+            });
+          }
+          const okMsg: VoiceJoinResultMessage = {
+            type: 'voice_join_result',
+            ok: true,
+            roomId: 'global',
+            memberId,
+          };
+          ws.send(JSON.stringify(okMsg));
+          broadcastLiveSnapshot();
         } else if (parsed.type === 'td_join') {
           const tableId: TigerDragonTableId = parsed.tableId === 'table_2' ? 'table_2' : 'table_1';
           const currentRoom = clientRoomMap.get(ws);
@@ -1459,17 +1568,17 @@ async function startServer() {
             broadcastLiveSnapshot();
           }
         } else if (parsed.type === 'voice_state') {
-          const roomId = clientRoomMap.get(ws);
-          if (!roomId) return;
-          const member = tdRooms[roomId].get(ws);
+          const tdRoomId = clientRoomMap.get(ws);
+          const useGlobal = parsed.roomId === 'global' || !tdRoomId;
+          const member = useGlobal ? globalVoiceRoom.get(ws) : tdRooms[tdRoomId].get(ws);
           if (!member) return;
           member.micOn = Boolean(parsed.micOn);
           member.isSpeaking = member.micOn && Boolean(parsed.isSpeaking);
           broadcastLiveSnapshot();
         } else if (parsed.type === 'voice_audio') {
-          const roomId = clientRoomMap.get(ws);
-          if (!roomId) return;
-          const sender = tdRooms[roomId].get(ws);
+          const tdRoomId = clientRoomMap.get(ws);
+          const useGlobal = parsed.roomId === 'global' || !tdRoomId;
+          const sender = useGlobal ? globalVoiceRoom.get(ws) : tdRooms[tdRoomId].get(ws);
           if (!sender || !sender.micOn) return;
 
           if (
@@ -1494,16 +1603,21 @@ async function startServer() {
             return;
           }
 
+          const targetRoomId = useGlobal ? 'global' : tdRoomId;
+          const targetMap = useGlobal ? globalVoiceRoom : tdRooms[tdRoomId];
           const relayPacket: VoiceAudioIncomingMessage = {
             type: 'voice_audio',
-            tableId: roomId,
+            tableId: targetRoomId,
             fromMemberId: sender.memberId,
             displayName: sender.displayName,
             sampleRate,
             pcm16B64: parsed.pcm16B64,
           };
+          if (useGlobal) {
+            pushGlobalVoiceAudioPacket(relayPacket);
+          }
           const serialized = JSON.stringify(relayPacket);
-          tdRooms[roomId].forEach((peer, peerWs) => {
+          targetMap.forEach((peer, peerWs) => {
             if (peerWs !== ws && peerWs.readyState === WebSocket.OPEN) {
               peerWs.send(serialized);
             }
@@ -1522,7 +1636,7 @@ async function startServer() {
     tickCounter += 1;
 
     // Broadcast every 100ms while Aviator is flying, or every 500ms otherwise to save bandwidth
-    const pub = engine.getPublicState(wss.clients.size, getRoomSnapshotMembers());
+    const pub = engine.getPublicState(wss.clients.size, getRoomSnapshotMembers(), getGlobalVoiceMembers());
     const shouldBroadcast = pub.aviator.phase === 'flying' || tickCounter % 5 === 0;
     if (!shouldBroadcast) return;
 
@@ -1548,9 +1662,134 @@ async function startServer() {
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
     const isAdmin = token ? await checkIsAdminToken(token) : false;
     res.json({
-      publicState: engine.getPublicState(wss.clients.size, getRoomSnapshotMembers()),
+      publicState: engine.getPublicState(wss.clients.size, getRoomSnapshotMembers(), getGlobalVoiceMembers()),
       adminPreview: isAdmin ? engine.getAdminPreview() : null,
     });
+  });
+
+  // --- HTTP Voice Chat Relay (works seamlessly when WebSocket upgrade is unavailable/connecting) ---
+  app.post('/api/voice/join', (req, res) => {
+    const rawId = typeof req.body?.memberId === 'string' ? req.body.memberId.trim().slice(0, 24) : '';
+    const memberId = rawId && /^[a-zA-Z0-9_-]+$/.test(rawId) ? rawId : `h_${crypto.randomUUID().slice(0, 8)}`;
+    const safeName =
+      typeof req.body?.displayName === 'string' && req.body.displayName.trim()
+        ? req.body.displayName.trim().slice(0, 32)
+        : `Player_${memberId.slice(0, 4)}`;
+    const existing = httpVoiceMembers.get(memberId);
+    const now = Date.now();
+    httpVoiceMembers.set(memberId, {
+      memberId,
+      displayName: safeName,
+      micOn: existing ? existing.micOn : false,
+      isSpeaking: existing ? existing.isSpeaking : false,
+      joinedAt: existing ? existing.joinedAt : now,
+      lastSeenAt: now,
+    });
+    broadcastLiveSnapshot();
+    res.json({
+      ok: true,
+      memberId,
+      members: getGlobalVoiceMembers(),
+      latestSeq: globalVoiceAudioSeq,
+    });
+  });
+
+  app.post('/api/voice/state', (req, res) => {
+    const rawId = typeof req.body?.memberId === 'string' ? req.body.memberId.trim().slice(0, 24) : '';
+    if (!rawId || !/^[a-zA-Z0-9_-]+$/.test(rawId)) {
+      res.status(400).json({ error: 'Invalid memberId' });
+      return;
+    }
+    const safeName =
+      typeof req.body?.displayName === 'string' && req.body.displayName.trim()
+        ? req.body.displayName.trim().slice(0, 32)
+        : `Player_${rawId.slice(0, 4)}`;
+    const existing = httpVoiceMembers.get(rawId);
+    const now = Date.now();
+    const micOn = Boolean(req.body?.micOn);
+    httpVoiceMembers.set(rawId, {
+      memberId: rawId,
+      displayName: existing ? existing.displayName : safeName,
+      micOn,
+      isSpeaking: micOn && Boolean(req.body?.isSpeaking),
+      joinedAt: existing ? existing.joinedAt : now,
+      lastSeenAt: now,
+    });
+    broadcastLiveSnapshot();
+    res.json({ ok: true, members: getGlobalVoiceMembers() });
+  });
+
+  app.post('/api/voice/audio', (req, res) => {
+    const rawId = typeof req.body?.memberId === 'string' ? req.body.memberId.trim().slice(0, 24) : '';
+    const pcm16B64 = typeof req.body?.pcm16B64 === 'string' ? req.body.pcm16B64 : '';
+    if (!rawId || !/^[a-zA-Z0-9_-]+$/.test(rawId) || !pcm16B64 || pcm16B64.length > 32768) {
+      res.status(400).json({ error: 'Invalid voice audio payload' });
+      return;
+    }
+    const safeName =
+      typeof req.body?.displayName === 'string' && req.body.displayName.trim()
+        ? req.body.displayName.trim().slice(0, 32)
+        : httpVoiceMembers.get(rawId)?.displayName || `Player_${rawId.slice(0, 4)}`;
+    const existing = httpVoiceMembers.get(rawId);
+    const now = Date.now();
+    httpVoiceMembers.set(rawId, {
+      memberId: rawId,
+      displayName: safeName,
+      micOn: true,
+      isSpeaking: true,
+      joinedAt: existing ? existing.joinedAt : now,
+      lastSeenAt: now,
+    });
+    const sampleRate =
+      typeof req.body?.sampleRate === 'number' && req.body.sampleRate >= 8000 && req.body.sampleRate <= 48000
+        ? Math.round(req.body.sampleRate)
+        : 16000;
+
+    const relayPacket: VoiceAudioIncomingMessage = {
+      type: 'voice_audio',
+      tableId: 'global',
+      fromMemberId: rawId,
+      displayName: safeName,
+      sampleRate,
+      pcm16B64,
+    };
+    pushGlobalVoiceAudioPacket(relayPacket);
+
+    const serialized = JSON.stringify(relayPacket);
+    globalVoiceRoom.forEach((peer, peerWs) => {
+      if (peer.memberId !== rawId && peerWs.readyState === WebSocket.OPEN) {
+        peerWs.send(serialized);
+      }
+    });
+
+    res.json({ ok: true, latestSeq: globalVoiceAudioSeq });
+  });
+
+  app.get('/api/voice/poll', (req, res) => {
+    pruneHttpVoiceState();
+    const rawId = typeof req.query?.memberId === 'string' ? req.query.memberId.trim().slice(0, 24) : '';
+    const sinceSeq = Math.max(0, Number(req.query?.sinceSeq) || 0);
+    if (rawId && httpVoiceMembers.has(rawId)) {
+      const m = httpVoiceMembers.get(rawId)!;
+      m.lastSeenAt = Date.now();
+    }
+    const packets = globalVoiceAudioQueue
+      .filter((p) => p.seq > sinceSeq && p.fromMemberId !== rawId)
+      .map(({ seq: _seq, ts: _ts, ...pkt }) => pkt);
+    res.json({
+      ok: true,
+      members: getGlobalVoiceMembers(),
+      packets,
+      latestSeq: globalVoiceAudioSeq,
+    });
+  });
+
+  app.post('/api/voice/leave', (req, res) => {
+    const rawId = typeof req.body?.memberId === 'string' ? req.body.memberId.trim().slice(0, 24) : '';
+    if (rawId && httpVoiceMembers.delete(rawId)) {
+      broadcastLiveSnapshot();
+    }
+    res.json({ ok: true });
   });
 
   app.post('/api/live/admin-control', async (req, res) => {

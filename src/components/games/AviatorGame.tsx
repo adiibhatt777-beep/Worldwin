@@ -20,7 +20,6 @@ export const AviatorGame: React.FC = () => {
   const history = av?.history || [];
 
   const [betInput, setBetInput] = useState(10);
-  const [autoBetOn, setAutoBetOn] = useState(false);
   const [autoCashoutOn, setAutoCashoutOn] = useState(false);
   const [autoCashoutTarget, setAutoCashoutTarget] = useState(2.0);
 
@@ -37,30 +36,20 @@ export const AviatorGame: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const cashingOutRef = useRef(false);
 
-  // Promote queued bet or Auto-Bet when a new betting round opens
+  // Promote manually queued bet when a new betting round opens
   useEffect(() => {
-    if (phase !== 'betting') return;
+    if (phase !== 'betting' || queuedBet === null) return;
     if (activeBet && activeBet.roundId === roundId) return;
 
-    const desiredStake = queuedBet !== null ? queuedBet : autoBetOn ? betInput : null;
-    if (desiredStake === null) return;
-
-    if (desiredStake >= 10 && desiredStake <= activeBalance) {
-      setActiveBet({ roundId, amount: desiredStake, cashedOutAt: null, settled: false });
-      setStatusBanner(
-        queuedBet !== null
-          ? `Queued bet ${formatChips(desiredStake)} active for ${roundId}!`
-          : `Auto-Bet ${formatChips(desiredStake)} locked for ${roundId}!`
-      );
+    if (queuedBet >= 10 && queuedBet <= activeBalance) {
+      setActiveBet({ roundId, amount: queuedBet, cashedOutAt: null, settled: false });
+      setStatusBanner(`Queued bet ${formatChips(queuedBet)} active for ${roundId}!`);
       casinoSound.playChip();
-    } else if (queuedBet !== null || autoBetOn) {
-      if (autoBetOn) setAutoBetOn(false);
-      notifyToast('Insufficient balance for Aviator auto-bet.', 'red');
+    } else {
+      notifyToast('Insufficient balance for queued Aviator bet.', 'red');
     }
-    if (queuedBet !== null) {
-      setQueuedBet(null);
-    }
-  }, [phase, roundId, queuedBet, autoBetOn, betInput, activeBet, activeBalance, notifyToast]);
+    setQueuedBet(null);
+  }, [phase, roundId, queuedBet, activeBet, activeBalance, notifyToast]);
 
   // Handle cashout action
   const handleCashOut = async (cashMult: number) => {
@@ -349,17 +338,11 @@ export const AviatorGame: React.FC = () => {
           </div>
         </div>
 
-        {/* Auto Bet & Auto Cashout Options */}
+        {/* Manual Bet Mode & Optional Auto Cashout */}
         <div className="lg:col-span-3 rounded-xl border border-amber-500/20 bg-black/40 p-3 space-y-2">
-          <label className="flex items-center justify-between text-xs font-bold text-emerald-300 cursor-pointer">
-            <span>Auto Bet Every Round</span>
-            <input
-              type="checkbox"
-              checked={autoBetOn}
-              onChange={(e) => setAutoBetOn(e.target.checked)}
-              className="w-4 h-4 accent-emerald-500"
-            />
-          </label>
+          <div className="text-[11px] font-bold text-emerald-300">
+            Manual Bet Only (Your Choice)
+          </div>
           <label className="flex items-center justify-between text-xs font-bold text-amber-200 cursor-pointer pt-1 border-t border-amber-500/15">
             <span>Auto Cash Out</span>
             <input

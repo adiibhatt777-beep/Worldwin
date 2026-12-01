@@ -118,7 +118,7 @@ export const TigerDragonGame: React.FC = () => {
 
   const [selectedChip, setSelectedChip] = useState<number>(10);
   const [bets, setBets] = useState<Record<BetSpot, number>>({ tiger: 0, tie: 0, dragon: 0 });
-  const [lastBets, setLastBets] = useState<Record<BetSpot, number>>({ tiger: 10, tie: 0, dragon: 0 });
+  const [lastBets, setLastBets] = useState<Record<BetSpot, number>>({ tiger: 0, tie: 0, dragon: 0 });
   const [settledRoundId, setSettledRoundId] = useState<string>('');
   const [resultText, setResultText] = useState<string | null>(null);
 
@@ -190,10 +190,10 @@ export const TigerDragonGame: React.FC = () => {
   useEffect(() => {
     if (selectedTableId === 'table_2') {
       setSelectedChip((c) => (c < 100 ? 100 : c));
-      setLastBets({ tiger: 100, tie: 0, dragon: 0 });
+      setLastBets({ tiger: 0, tie: 0, dragon: 0 });
     } else {
       setSelectedChip((c) => (c > 10000 ? 1000 : c));
-      setLastBets({ tiger: 10, tie: 0, dragon: 0 });
+      setLastBets({ tiger: 0, tie: 0, dragon: 0 });
     }
     setBets({ tiger: 0, tie: 0, dragon: 0 });
     setResultText(null);

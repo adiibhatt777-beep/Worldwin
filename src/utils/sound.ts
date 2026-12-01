@@ -14,22 +14,23 @@ class CasinoAudioEngine {
     }
   }
 
-  // Classic Romantic Ballad Ambient Loop State
+  // Seamless Gapless Hardware-Looped Gaming Music Engine (120 BPM Electronic Arcade Groove)
   private bgCtx: AudioContext | null = null;
   private bgMasterGain: GainNode | null = null;
   private bgCompressor: DynamicsCompressorNode | null = null;
-  private bgFilter: BiquadFilterNode | null = null;
-  private bgLoopTimer: number | null = null;
-  private bgStep = 0;
-  private bgStarted = false;
+  private bgSourceNode: AudioBufferSourceNode | null = null;
+  private bgLoopBuffer: AudioBuffer | null = null;
+  private bgLoopBufferPromise: Promise<AudioBuffer | null> | null = null;
+  private bgStopCleanupTimer: number | null = null;
+  private bgShouldPlay = false;
+  private bgLifecycleBound = false;
   public bgMusicMuted = false;
-  public bgMusicVolume = 100; // 0 to 100 (Full High default)
+  public bgMusicVolume = 100; // 0 to 100
 
   private computeBgGain(): number {
     if (this.bgMusicMuted || this.bgMusicVolume <= 0) return 0;
     const normalized = Math.max(0, Math.min(1, this.bgMusicVolume / 100));
-    // Musical curve reaching full high 0.92 master gain before compressor
-    return Math.pow(normalized, 1.35) * 0.92;
+    return Math.pow(normalized, 1.1) * 0.92;
   }
 
   private getCtx(): AudioContext | null {
@@ -57,165 +58,612 @@ class CasinoAudioEngine {
       if (!AudioCtx) return null;
       this.bgCtx = new AudioCtx();
 
-      this.bgFilter = this.bgCtx.createBiquadFilter();
-      this.bgFilter.type = 'lowpass';
-      this.bgFilter.frequency.value = 2600;
-      this.bgFilter.Q.value = 0.65;
-
       this.bgMasterGain = this.bgCtx.createGain();
       this.bgMasterGain.gain.value = this.computeBgGain();
 
-      // Gentle master limiter/compressor so 100% Full High volume stays loud & warm without clipping
       this.bgCompressor = this.bgCtx.createDynamicsCompressor();
       this.bgCompressor.threshold.value = -10;
-      this.bgCompressor.knee.value = 18;
+      this.bgCompressor.knee.value = 12;
       this.bgCompressor.ratio.value = 4;
-      this.bgCompressor.attack.value = 0.01;
-      this.bgCompressor.release.value = 0.25;
+      this.bgCompressor.attack.value = 0.005;
+      this.bgCompressor.release.value = 0.18;
 
-      this.bgFilter.connect(this.bgMasterGain);
       this.bgMasterGain.connect(this.bgCompressor);
       this.bgCompressor.connect(this.bgCtx.destination);
     }
+
+    if (!this.bgLifecycleBound && typeof document !== 'undefined') {
+      this.bgLifecycleBound = true;
+      const resumeIfNeeded = () => {
+        if (this.bgShouldPlay && !this.bgMusicMuted && this.bgMusicVolume > 0 && this.bgCtx) {
+          if (this.bgCtx.state === 'suspended') {
+            this.bgCtx.resume().catch(() => {});
+          }
+        }
+      };
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') resumeIfNeeded();
+      });
+      window.addEventListener('focus', resumeIfNeeded);
+    }
+
     if (this.bgCtx.state === 'suspended') {
       this.bgCtx.resume().catch(() => {});
     }
     return this.bgCtx;
   }
 
-  private playRomanticVoice(
-    ctx: AudioContext,
+  private connectPanned(
+    ctx: BaseAudioContext,
+    node: AudioNode,
     dest: AudioNode,
-    freq: number,
-    startTime: number,
-    duration: number,
-    peakGain: number,
-    wave: OscillatorType,
-    attack = 0.08,
-    detuneCents = 4
+    pan: number
   ) {
-    const osc = ctx.createOscillator();
-    const osc2 = ctx.createOscillator();
-    const gain = ctx.createGain();
-
-    osc.type = wave;
-    osc2.type = 'sine';
-    osc.frequency.setValueAtTime(freq, startTime);
-    osc2.frequency.setValueAtTime(freq, startTime);
-    osc.detune.setValueAtTime(-detuneCents, startTime);
-    osc2.detune.setValueAtTime(detuneCents, startTime);
-
-    gain.gain.setValueAtTime(0.0001, startTime);
-    gain.gain.linearRampToValueAtTime(peakGain, startTime + Math.min(attack, duration * 0.35));
-    gain.gain.exponentialRampToValueAtTime(0.0008, startTime + duration);
-
-    osc.connect(gain);
-    osc2.connect(gain);
-    gain.connect(dest);
-    osc.start(startTime);
-    osc2.start(startTime);
-    osc.stop(startTime + duration + 0.06);
-    osc2.stop(startTime + duration + 0.06);
+    if (typeof ctx.createStereoPanner === 'function' && pan !== 0) {
+      const panner = ctx.createStereoPanner();
+      panner.pan.value = Math.max(-1, Math.min(1, pan));
+      node.connect(panner);
+      panner.connect(dest);
+    } else {
+      node.connect(dest);
+    }
   }
 
-  // Classic Romantic Fmaj7 -> Dm7 -> Bbmaj7 -> C9sus4 grand piano arpeggio + warm strings progression
-  private scheduleRomanticBar() {
-    if (this.bgMusicMuted || this.bgMusicVolume <= 0) return;
-    const ctx = this.ensureBgCtx();
-    if (!ctx || !this.bgFilter) return;
+  private renderKick(ctx: OfflineAudioContext, dest: AudioNode, t: number) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(140, t);
+    osc.frequency.exponentialRampToValueAtTime(46, t + 0.11);
 
-    const bars = [
-      // Bar 0: F Major 7 (warm romantic opening)
-      {
-        bass: 87.31,
-        pad: [174.61, 220.0, 261.63, 329.63],
-        arp: [349.23, 440.0, 523.25, 659.25, 523.25, 440.0],
-        melody: [
-          { t: 0.0, f: 659.25, d: 1.5 },
-          { t: 1.5, f: 698.46, d: 0.9 },
-          { t: 2.4, f: 880.0, d: 1.4 },
-        ],
-      },
-      // Bar 1: D Minor 9 (nostalgic classic Bollywood/Hollywood strings feel)
-      {
-        bass: 73.42,
-        pad: [146.83, 220.0, 261.63, 329.63],
-        arp: [293.66, 349.23, 440.0, 523.25, 440.0, 349.23],
-        melody: [
-          { t: 0.0, f: 783.99, d: 1.4 },
-          { t: 1.4, f: 698.46, d: 1.0 },
-          { t: 2.4, f: 659.25, d: 1.4 },
-        ],
-      },
-      // Bar 2: Bb Major 7 (soaring tender refrain)
-      {
-        bass: 116.54,
-        pad: [174.61, 233.08, 293.66, 349.23],
-        arp: [233.08, 349.23, 440.0, 587.33, 440.0, 349.23],
-        melody: [
-          { t: 0.0, f: 587.33, d: 1.4 },
-          { t: 1.4, f: 659.25, d: 1.0 },
-          { t: 2.4, f: 698.46, d: 1.4 },
-        ],
-      },
-      // Bar 3: C9sus4 -> C7 (gentle romantic turnaround)
-      {
-        bass: 130.81,
-        pad: [196.0, 233.08, 293.66, 329.63],
-        arp: [261.63, 392.0, 440.0, 523.25, 440.0, 329.63],
-        melody: [
-          { t: 0.0, f: 659.25, d: 1.3 },
-          { t: 1.3, f: 587.33, d: 1.1 },
-          { t: 2.4, f: 523.25, d: 1.4 },
-        ],
-      },
-    ];
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(0.58, t + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
 
-    const bar = bars[this.bgStep % bars.length];
-    this.bgStep += 1;
-    const now = ctx.currentTime + 0.04;
-    const barDur = 3.6;
+    osc.connect(gain);
+    gain.connect(dest);
+    osc.start(t);
+    osc.stop(t + 0.24);
+  }
 
-    // Warm upright/cello bass
-    this.playRomanticVoice(ctx, this.bgFilter, bar.bass, now, barDur, 0.28, 'triangle', 0.14, 3);
-    // Lush romantic string pad
-    bar.pad.forEach((f) => {
-      this.playRomanticVoice(ctx, this.bgFilter!, f, now, barDur * 0.98, 0.075, 'sine', 0.45, 7);
+  private renderSnare(
+    ctx: OfflineAudioContext,
+    dest: AudioNode,
+    noiseBuf: AudioBuffer,
+    t: number
+  ) {
+    // Punchy body
+    const osc = ctx.createOscillator();
+    const oscGain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(195, t);
+    osc.frequency.exponentialRampToValueAtTime(115, t + 0.08);
+    oscGain.gain.setValueAtTime(0.24, t);
+    oscGain.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+    osc.connect(oscGain);
+    oscGain.connect(dest);
+    osc.start(t);
+    osc.stop(t + 0.13);
+
+    // Crisp noise snap
+    const noise = ctx.createBufferSource();
+    noise.buffer = noiseBuf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(2100, t);
+    bp.Q.value = 0.9;
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.26, t);
+    nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+    noise.connect(bp);
+    bp.connect(nGain);
+    this.connectPanned(ctx, nGain, dest, -0.05);
+    noise.start(t);
+    noise.stop(t + 0.16);
+  }
+
+  private renderHiHat(
+    ctx: OfflineAudioContext,
+    dest: AudioNode,
+    noiseBuf: AudioBuffer,
+    t: number,
+    open: boolean,
+    accent: number
+  ) {
+    const noise = ctx.createBufferSource();
+    noise.buffer = noiseBuf;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(6800, t);
+    const gain = ctx.createGain();
+    const dur = open ? 0.13 : 0.05;
+    gain.gain.setValueAtTime(0.11 * accent, t);
+    gain.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+    noise.connect(hp);
+    hp.connect(gain);
+    this.connectPanned(ctx, gain, dest, 0.18);
+    noise.start(t);
+    noise.stop(t + dur + 0.01);
+  }
+
+  private renderGamingBass(
+    ctx: OfflineAudioContext,
+    dest: AudioNode,
+    freq: number,
+    t: number,
+    dur: number
+  ) {
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const lp = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    osc1.type = 'sawtooth';
+    osc2.type = 'triangle';
+    osc1.frequency.setValueAtTime(freq, t);
+    osc2.frequency.setValueAtTime(freq, t);
+
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(760, t);
+    lp.frequency.exponentialRampToValueAtTime(260, t + dur * 0.85);
+    lp.Q.value = 2.0;
+
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(0.24, t + 0.012);
+    gain.gain.setValueAtTime(0.2, t + dur * 0.55);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+
+    osc1.connect(lp);
+    osc2.connect(lp);
+    lp.connect(gain);
+    gain.connect(dest);
+
+    osc1.start(t);
+    osc2.start(t);
+    osc1.stop(t + dur + 0.02);
+    osc2.stop(t + dur + 0.02);
+  }
+
+  private renderGamingPad(
+    ctx: OfflineAudioContext,
+    dest: AudioNode,
+    freqs: number[],
+    t: number,
+    dur: number
+  ) {
+    freqs.forEach((f, idx) => {
+      const osc1 = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      const lp = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+
+      osc1.type = 'sawtooth';
+      osc2.type = 'triangle';
+      osc1.frequency.setValueAtTime(f, t);
+      osc2.frequency.setValueAtTime(f, t);
+      osc1.detune.setValueAtTime(-6, t);
+      osc2.detune.setValueAtTime(6, t);
+
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(1650, t);
+
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(0.048, t + 0.16);
+      gain.gain.setValueAtTime(0.044, t + dur - 0.18);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+
+      osc1.connect(lp);
+      osc2.connect(lp);
+      lp.connect(gain);
+      this.connectPanned(ctx, gain, dest, idx % 2 === 0 ? -0.28 : 0.28);
+
+      osc1.start(t);
+      osc2.start(t);
+      osc1.stop(t + dur + 0.03);
+      osc2.stop(t + dur + 0.03);
     });
-    // Flowing grand piano / harp arpeggio
-    bar.arp.forEach((f, idx) => {
-      const beatTime = now + idx * (barDur / bar.arp.length);
-      this.playRomanticVoice(ctx, this.bgFilter!, f, beatTime, 1.35, 0.14, 'triangle', 0.03, 4);
-    });
-    // Expressive romantic violin / celesta lead melody
-    bar.melody.forEach((n) => {
-      this.playRomanticVoice(ctx, this.bgFilter!, n.f, now + n.t, n.d, 0.17, 'sine', 0.12, 6);
-    });
+  }
+
+  private renderGamingArp(
+    ctx: OfflineAudioContext,
+    dest: AudioNode,
+    freq: number,
+    t: number,
+    dur: number,
+    pan: number
+  ) {
+    const osc = ctx.createOscillator();
+    const lp = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(freq, t);
+
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(Math.min(4800, freq * 5), t);
+    lp.frequency.exponentialRampToValueAtTime(Math.max(700, freq * 1.6), t + dur);
+    lp.Q.value = 1.4;
+
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(0.095, t + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+
+    osc.connect(lp);
+    lp.connect(gain);
+    this.connectPanned(ctx, gain, dest, pan);
+
+    osc.start(t);
+    osc.stop(t + dur + 0.02);
+  }
+
+  private renderGamingLead(
+    ctx: OfflineAudioContext,
+    dest: AudioNode,
+    freq: number,
+    t: number,
+    dur: number
+  ) {
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const lp = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    osc1.type = 'sawtooth';
+    osc2.type = 'triangle';
+    osc1.frequency.setValueAtTime(freq, t);
+    osc2.frequency.setValueAtTime(freq * 2, t);
+    osc1.detune.setValueAtTime(-4, t);
+    osc2.detune.setValueAtTime(4, t);
+
+    const octGain = ctx.createGain();
+    octGain.gain.value = 0.28;
+
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(3600, t);
+    lp.frequency.exponentialRampToValueAtTime(1800, t + dur);
+
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(0.15, t + 0.018);
+    gain.gain.setValueAtTime(0.125, t + Math.max(0.03, dur * 0.72));
+    gain.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+
+    osc1.connect(lp);
+    osc2.connect(octGain);
+    octGain.connect(lp);
+    lp.connect(gain);
+    this.connectPanned(ctx, gain, dest, 0.06);
+
+    osc1.start(t);
+    osc2.start(t);
+    osc1.stop(t + dur + 0.03);
+    osc2.stop(t + dur + 0.03);
+  }
+
+  /**
+   * Pre-renders an 8-bar (16.0s @ 120 BPM) stereo Gaming Music track with tail-folding
+   * so hardware AudioBufferSourceNode looping has zero gaps, zero stutters, and zero pauses.
+   */
+  private async getOrRenderLoopBuffer(sampleRate: number): Promise<AudioBuffer | null> {
+    if (this.bgLoopBuffer) return this.bgLoopBuffer;
+    if (this.bgLoopBufferPromise) return this.bgLoopBufferPromise;
+
+    const OfflineCtx =
+      window.OfflineAudioContext ||
+      (window as unknown as { webkitOfflineAudioContext?: typeof OfflineAudioContext })
+        .webkitOfflineAudioContext;
+    if (!OfflineCtx) return null;
+
+    this.bgLoopBufferPromise = (async () => {
+      try {
+        const beatDur = 0.5; // 120 BPM
+        const barDur = beatDur * 4; // 2.0s per bar
+        const numBars = 8;
+        const loopDur = barDur * numBars; // 16.0s seamless loop
+        const tailDur = 2.0; // Capture reverb/delay/pad tails for cross-boundary folding
+        const totalDur = loopDur + tailDur;
+
+        const loopFrames = Math.round(sampleRate * loopDur);
+        const totalFrames = Math.round(sampleRate * totalDur);
+        const offline = new OfflineCtx(2, totalFrames, sampleRate);
+
+        // Master bus + dotted-eighth stereo gaming echo send
+        const masterBus = offline.createGain();
+        masterBus.gain.value = 0.95;
+
+        const delayL = offline.createDelay(1.0);
+        delayL.delayTime.value = 0.375;
+        const delayFilter = offline.createBiquadFilter();
+        delayFilter.type = 'lowpass';
+        delayFilter.frequency.value = 2600;
+        const delayFeedback = offline.createGain();
+        delayFeedback.gain.value = 0.25;
+        const delayWet = offline.createGain();
+        delayWet.gain.value = 0.22;
+
+        masterBus.connect(offline.destination);
+        masterBus.connect(delayL);
+        delayL.connect(delayFilter);
+        delayFilter.connect(delayFeedback);
+        delayFeedback.connect(delayL);
+        delayFilter.connect(delayWet);
+        delayWet.connect(offline.destination);
+
+        // White noise buffer for crisp snare & hi-hat synthesis
+        const noiseLen = Math.round(sampleRate * 0.5);
+        const noiseBuf = offline.createBuffer(1, noiseLen, sampleRate);
+        const noiseCh = noiseBuf.getChannelData(0);
+        for (let i = 0; i < noiseLen; i += 1) {
+          noiseCh[i] = Math.random() * 2 - 1;
+        }
+
+        // 8-Bar Electronic Gaming Progression: Am -> F -> C -> G -> Am -> F -> Dm -> Em/G
+        const bars: Array<{
+          bassRoot: number;
+          pad: number[];
+          arp: number[];
+          lead: Array<{ beat: number; f: number; d: number }>;
+        }> = [
+          // Bar 0: A Minor
+          {
+            bassRoot: 110.0, // A2
+            pad: [220.0, 261.63, 329.63, 392.0],
+            arp: [440.0, 523.25, 659.25, 880.0],
+            lead: [
+              { beat: 0.0, f: 880.0, d: 0.44 },
+              { beat: 0.75, f: 783.99, d: 0.35 },
+              { beat: 1.5, f: 659.25, d: 0.44 },
+              { beat: 2.0, f: 783.99, d: 0.44 },
+              { beat: 2.75, f: 880.0, d: 0.55 },
+              { beat: 3.5, f: 1046.5, d: 0.42 },
+            ],
+          },
+          // Bar 1: F Major
+          {
+            bassRoot: 87.31, // F2
+            pad: [174.61, 220.0, 261.63, 329.63],
+            arp: [349.23, 440.0, 523.25, 698.46],
+            lead: [
+              { beat: 0.0, f: 880.0, d: 0.68 },
+              { beat: 1.0, f: 783.99, d: 0.44 },
+              { beat: 1.5, f: 698.46, d: 0.44 },
+              { beat: 2.25, f: 659.25, d: 0.48 },
+              { beat: 3.0, f: 523.25, d: 0.75 },
+            ],
+          },
+          // Bar 2: C Major
+          {
+            bassRoot: 130.81, // C3
+            pad: [261.63, 329.63, 392.0, 493.88],
+            arp: [523.25, 659.25, 783.99, 1046.5],
+            lead: [
+              { beat: 0.0, f: 783.99, d: 0.45 },
+              { beat: 0.75, f: 880.0, d: 0.45 },
+              { beat: 1.5, f: 1046.5, d: 0.65 },
+              { beat: 2.5, f: 987.77, d: 0.45 },
+              { beat: 3.25, f: 783.99, d: 0.65 },
+            ],
+          },
+          // Bar 3: G Major
+          {
+            bassRoot: 98.0, // G2
+            pad: [196.0, 246.94, 293.66, 392.0],
+            arp: [392.0, 493.88, 587.33, 783.99],
+            lead: [
+              { beat: 0.0, f: 783.99, d: 0.65 },
+              { beat: 1.0, f: 659.25, d: 0.44 },
+              { beat: 1.75, f: 587.33, d: 0.48 },
+              { beat: 2.5, f: 659.25, d: 0.44 },
+              { beat: 3.25, f: 783.99, d: 0.65 },
+            ],
+          },
+          // Bar 4: A Minor (Lift)
+          {
+            bassRoot: 110.0,
+            pad: [220.0, 261.63, 329.63, 440.0],
+            arp: [440.0, 523.25, 659.25, 880.0],
+            lead: [
+              { beat: 0.0, f: 880.0, d: 0.44 },
+              { beat: 0.5, f: 1046.5, d: 0.44 },
+              { beat: 1.25, f: 1174.66, d: 0.62 },
+              { beat: 2.25, f: 1046.5, d: 0.44 },
+              { beat: 3.0, f: 880.0, d: 0.78 },
+            ],
+          },
+          // Bar 5: F Major
+          {
+            bassRoot: 87.31,
+            pad: [174.61, 220.0, 261.63, 349.23],
+            arp: [349.23, 440.0, 523.25, 698.46],
+            lead: [
+              { beat: 0.0, f: 1046.5, d: 0.52 },
+              { beat: 0.75, f: 880.0, d: 0.45 },
+              { beat: 1.5, f: 783.99, d: 0.52 },
+              { beat: 2.25, f: 880.0, d: 0.52 },
+              { beat: 3.0, f: 1046.5, d: 0.82 },
+            ],
+          },
+          // Bar 6: D Minor
+          {
+            bassRoot: 73.42, // D2
+            pad: [146.83, 220.0, 261.63, 349.23],
+            arp: [293.66, 349.23, 440.0, 587.33],
+            lead: [
+              { beat: 0.0, f: 1174.66, d: 0.65 },
+              { beat: 1.0, f: 1046.5, d: 0.44 },
+              { beat: 1.75, f: 880.0, d: 0.52 },
+              { beat: 2.5, f: 783.99, d: 0.48 },
+              { beat: 3.25, f: 698.46, d: 0.65 },
+            ],
+          },
+          // Bar 7: E Minor -> G Turnaround (Seamless Lead-In back to Bar 0)
+          {
+            bassRoot: 98.0, // G2
+            pad: [196.0, 246.94, 329.63, 392.0],
+            arp: [392.0, 493.88, 587.33, 783.99],
+            lead: [
+              { beat: 0.0, f: 783.99, d: 0.48 },
+              { beat: 0.75, f: 880.0, d: 0.45 },
+              { beat: 1.5, f: 987.77, d: 0.65 },
+              { beat: 2.5, f: 1046.5, d: 0.48 },
+              { beat: 3.25, f: 987.77, d: 0.68 },
+            ],
+          },
+        ];
+
+        bars.forEach((bar, barIdx) => {
+          const barStart = barIdx * barDur;
+
+          // Continuous Lush Pad overlapping bar boundaries
+          this.renderGamingPad(offline, masterBus, bar.pad, barStart, barDur + 0.12);
+
+          // Driving 4-beat Kick, Snare & Hi-Hats
+          for (let beat = 0; beat < 4; beat += 1) {
+            const bt = barStart + beat * beatDur;
+            this.renderKick(offline, masterBus, bt);
+            if (beat === 1 || beat === 3) {
+              this.renderSnare(offline, masterBus, noiseBuf, bt);
+            }
+            // Offbeat open hat + light closed hat pulse
+            this.renderHiHat(offline, masterBus, noiseBuf, bt + beatDur * 0.5, true, 1.0);
+            if (barIdx === 3 || barIdx === 7 || beat % 2 === 1) {
+              this.renderHiHat(offline, masterBus, noiseBuf, bt + beatDur * 0.25, false, 0.55);
+              this.renderHiHat(offline, masterBus, noiseBuf, bt + beatDur * 0.75, false, 0.65);
+            }
+          }
+
+          // Energetic 8th-Note Octave Gaming Synth Bassline
+          for (let step = 0; step < 8; step += 1) {
+            const st = barStart + step * (beatDur * 0.5);
+            const bassFreq = step % 2 === 0 ? bar.bassRoot * 0.5 : bar.bassRoot;
+            this.renderGamingBass(offline, masterBus, bassFreq, st, beatDur * 0.46);
+          }
+
+          // Crisp 16th-Note Arcade Pluck Arpeggio
+          for (let sub = 0; sub < 16; sub += 1) {
+            const at = barStart + sub * (beatDur * 0.25);
+            const note = bar.arp[sub % bar.arp.length];
+            const pan = sub % 2 === 0 ? -0.22 : 0.22;
+            this.renderGamingArp(offline, masterBus, note, at, 0.14, pan);
+          }
+
+          // Catchy Gaming Synth Lead Melody
+          bar.lead.forEach((n) => {
+            this.renderGamingLead(offline, masterBus, n.f, barStart + n.beat * beatDur, n.d);
+          });
+        });
+
+        const rendered = await offline.startRendering();
+
+        // Fold reverb/pad tail (16.0s..18.0s) cleanly onto start (0.0s..2.0s) for 100% seamless loop
+        const seamless = offline.createBuffer(2, loopFrames, sampleRate);
+        const tailFrames = totalFrames - loopFrames;
+        let maxAbs = 0.001;
+
+        for (let ch = 0; ch < 2; ch += 1) {
+          const srcData = rendered.getChannelData(ch);
+          const dstData = seamless.getChannelData(ch);
+          for (let i = 0; i < loopFrames; i += 1) {
+            let sample = srcData[i];
+            if (i < tailFrames) {
+              sample += srcData[loopFrames + i];
+            }
+            dstData[i] = sample;
+            const abs = Math.abs(sample);
+            if (abs > maxAbs) maxAbs = abs;
+          }
+        }
+
+        // Gentle normalization so track stays loud, punchy & clipping-free
+        const normScale = Math.min(1.15, 0.86 / maxAbs);
+        for (let ch = 0; ch < 2; ch += 1) {
+          const dstData = seamless.getChannelData(ch);
+          for (let i = 0; i < loopFrames; i += 1) {
+            dstData[i] *= normScale;
+          }
+        }
+
+        this.bgLoopBuffer = seamless;
+        return seamless;
+      } catch {
+        return null;
+      } finally {
+        this.bgLoopBufferPromise = null;
+      }
+    })();
+
+    return this.bgLoopBufferPromise;
   }
 
   public startBgMusic() {
     if (typeof window === 'undefined' || this.bgMusicMuted || this.bgMusicVolume <= 0) return;
-    const ctx = this.ensureBgCtx();
-    if (!ctx) return;
-    if (this.bgMasterGain) {
-      this.bgMasterGain.gain.setTargetAtTime(this.computeBgGain(), ctx.currentTime, 0.15);
+    this.bgShouldPlay = true;
+
+    if (this.bgStopCleanupTimer !== null) {
+      window.clearTimeout(this.bgStopCleanupTimer);
+      this.bgStopCleanupTimer = null;
     }
-    if (this.bgStarted && this.bgLoopTimer !== null) return;
-    this.bgStarted = true;
-    this.scheduleRomanticBar();
-    this.bgLoopTimer = window.setInterval(() => {
-      this.scheduleRomanticBar();
-    }, 3600);
+
+    const ctx = this.ensureBgCtx();
+    if (!ctx || !this.bgMasterGain) return;
+
+    const launchLoop = async () => {
+      if (!this.bgShouldPlay || this.bgMusicMuted || this.bgMusicVolume <= 0) return;
+
+      if (this.bgMasterGain) {
+        this.bgMasterGain.gain.setTargetAtTime(this.computeBgGain(), ctx.currentTime, 0.08);
+      }
+
+      // Already playing seamlessly on the audio thread — never restart or interrupt!
+      if (this.bgSourceNode) return;
+
+      const loopBuf = await this.getOrRenderLoopBuffer(ctx.sampleRate || 44100);
+      if (!loopBuf || !this.bgShouldPlay || this.bgMusicMuted || this.bgMusicVolume <= 0) return;
+      if (this.bgSourceNode || !this.bgMasterGain) return;
+
+      const src = ctx.createBufferSource();
+      src.buffer = loopBuf;
+      src.loop = true;
+      src.onended = () => {
+        if (this.bgSourceNode === src) {
+          this.bgSourceNode = null;
+        }
+      };
+      src.connect(this.bgMasterGain);
+      src.start(0);
+      this.bgSourceNode = src;
+    };
+
+    if (ctx.state === 'suspended') {
+      ctx.resume()
+        .then(() => launchLoop())
+        .catch(() => {});
+      return;
+    }
+
+    void launchLoop();
   }
 
   public stopBgMusic() {
-    if (this.bgLoopTimer !== null) {
-      window.clearInterval(this.bgLoopTimer);
-      this.bgLoopTimer = null;
-    }
-    this.bgStarted = false;
+    this.bgShouldPlay = false;
     if (this.bgCtx && this.bgMasterGain) {
-      this.bgMasterGain.gain.setTargetAtTime(0, this.bgCtx.currentTime, 0.08);
+      this.bgMasterGain.gain.setTargetAtTime(0, this.bgCtx.currentTime, 0.06);
+    }
+    if (this.bgSourceNode) {
+      const nodeToStop = this.bgSourceNode;
+      if (this.bgStopCleanupTimer !== null) {
+        window.clearTimeout(this.bgStopCleanupTimer);
+      }
+      this.bgStopCleanupTimer = window.setTimeout(() => {
+        if (!this.bgShouldPlay && this.bgSourceNode === nodeToStop) {
+          try {
+            nodeToStop.stop();
+            nodeToStop.disconnect();
+          } catch {
+            // Ignore
+          }
+          this.bgSourceNode = null;
+        }
+      }, 150);
     }
   }
 
@@ -238,11 +686,9 @@ class CasinoAudioEngine {
     }
     this.bgMusicMuted = false;
     if (this.bgCtx && this.bgMasterGain) {
-      this.bgMasterGain.gain.setTargetAtTime(this.computeBgGain(), this.bgCtx.currentTime, 0.06);
+      this.bgMasterGain.gain.setTargetAtTime(this.computeBgGain(), this.bgCtx.currentTime, 0.05);
     }
-    if (!this.bgStarted) {
-      this.startBgMusic();
-    }
+    this.startBgMusic();
   }
 
   playChip() {
