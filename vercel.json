@@ -1,0 +1,30 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+        { "key": "Permissions-Policy", "value": "camera=(), geolocation=()" }
+      ]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/api/live/:path*",
+      "destination": "https://ais-pre-rvl264mcnawqfydwwqmgjb-14466554242.asia-northeast1.run.app/api/live/:path*"
+    },
+    {
+      "source": "/api/admin/:path*",
+      "destination": "https://ais-pre-rvl264mcnawqfydwwqmgjb-14466554242.asia-northeast1.run.app/api/admin/:path*"
+    },
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

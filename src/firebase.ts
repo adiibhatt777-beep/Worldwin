@@ -5,6 +5,7 @@ import {
   getAuth,
   GoogleAuthProvider,
   RecaptchaVerifier,
+  sendEmailVerification,
   signInWithEmailAndPassword,
   signInWithPhoneNumber,
   signInWithPopup,
@@ -26,6 +27,7 @@ export type { ConfirmationResult };
 export {
   createUserWithEmailAndPassword,
   RecaptchaVerifier,
+  sendEmailVerification,
   signInWithEmailAndPassword,
   signInWithPhoneNumber,
   updateProfile,

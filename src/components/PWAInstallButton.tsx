@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Check, Copy, Download, Smartphone, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { getPublicAppUrl } from '../utils/appUrls';
 
 interface Props {
   label?: string;
@@ -37,7 +38,7 @@ export const PWAInstallButton: React.FC<Props> = ({
 
   const handleCopyUrl = () => {
     if (typeof window === 'undefined') return;
-    navigator.clipboard?.writeText(window.location.origin);
+    navigator.clipboard?.writeText(getPublicAppUrl());
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };

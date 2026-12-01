@@ -930,8 +930,133 @@ function getClientIp(req: express.Request): string {
   return req.socket.remoteAddress || 'unknown';
 }
 
+const PUBLIC_APP_URL = 'https://worldwin447.com';
+
+const ALLOWED_CORS_ORIGINS = new Set<string>([
+  'https://worldwin447.com',
+  'https://www.worldwin447.com',
+  'https://worldwin447.pk',
+  'https://www.worldwin447.pk',
+  'https://worldwin447.vercel.app',
+  'https://www.worldwin447.vercel.app',
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+]);
+
+if (process.env.APP_URL?.trim()) {
+  try {
+    ALLOWED_CORS_ORIGINS.add(new URL(process.env.APP_URL.trim()).origin);
+  } catch {
+    // Ignore malformed APP_URL
+  }
+}
+
+function isAllowedCorsOrigin(origin: string | undefined): origin is string {
+  if (!origin) return false;
+  if (ALLOWED_CORS_ORIGINS.has(origin)) return true;
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol === 'https:' && parsed.hostname.endsWith('.asia-northeast1.run.app')) {
+      return true;
+    }
+    if (
+      parsed.protocol === 'https:' &&
+      (parsed.hostname === 'worldwin447.vercel.app' ||
+        parsed.hostname === 'worldwin447.com' ||
+        parsed.hostname === 'www.worldwin447.com' ||
+        parsed.hostname === 'worldwin447.pk' ||
+        parsed.hostname === 'www.worldwin447.pk')
+    ) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 function hashOtpCode(email: string, code: string): string {
   return crypto.createHmac('sha256', OTP_HMAC_SECRET).update(`${email}:${code}`).digest('hex');
+}
+
+const consumedServerChallenges = new Map<string, number>();
+
+function createStatelessOtpChallenge(email: string, code: string): string {
+  const nonce = crypto.randomUUID();
+  const codeHash = crypto
+    .createHmac('sha256', OTP_HMAC_SECRET)
+    .update(`otp:${nonce}:${email}:${code}`)
+    .digest('hex');
+  const payloadB64 = Buffer.from(
+    JSON.stringify({
+      email,
+      nonce,
+      codeHash,
+      exp: Date.now() + OTP_TTL_MS,
+    }),
+    'utf8'
+  ).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', OTP_HMAC_SECRET)
+    .update(`token:${payloadB64}`)
+    .digest('base64url');
+  return `${payloadB64}.${sig}`;
+}
+
+function verifyStatelessOtpChallenge(
+  challengeToken: string,
+  email: string,
+  code: string
+): { ok: true } | { ok: false; reason: 'expired' | 'mismatch' | 'invalid' } {
+  const parts = challengeToken.split('.');
+  if (parts.length !== 2) return { ok: false, reason: 'invalid' };
+  const [payloadB64, sigB64] = parts;
+  if (!payloadB64 || !sigB64) return { ok: false, reason: 'invalid' };
+
+  const expectedSig = crypto
+    .createHmac('sha256', OTP_HMAC_SECRET)
+    .update(`token:${payloadB64}`)
+    .digest('base64url');
+  const sigBuf = Buffer.from(sigB64, 'utf8');
+  const expBuf = Buffer.from(expectedSig, 'utf8');
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return { ok: false, reason: 'invalid' };
+  }
+
+  let parsed: { email?: string; nonce?: string; codeHash?: string; exp?: number };
+  try {
+    parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+  } catch {
+    return { ok: false, reason: 'invalid' };
+  }
+  if (
+    typeof parsed.email !== 'string' ||
+    typeof parsed.nonce !== 'string' ||
+    typeof parsed.codeHash !== 'string' ||
+    typeof parsed.exp !== 'number'
+  ) {
+    return { ok: false, reason: 'invalid' };
+  }
+  const now = Date.now();
+  for (const [k, expAt] of consumedServerChallenges.entries()) {
+    if (expAt <= now) consumedServerChallenges.delete(k);
+  }
+  if (parsed.exp <= now || consumedServerChallenges.has(parsed.nonce)) {
+    return { ok: false, reason: 'expired' };
+  }
+  if (parsed.email !== email) return { ok: false, reason: 'invalid' };
+
+  const candidateHash = crypto
+    .createHmac('sha256', OTP_HMAC_SECRET)
+    .update(`otp:${parsed.nonce}:${email}:${code}`)
+    .digest('hex');
+  const candBuf = Buffer.from(candidateHash, 'hex');
+  const savedBuf = Buffer.from(parsed.codeHash, 'hex');
+  if (candBuf.length !== savedBuf.length || !crypto.timingSafeEqual(candBuf, savedBuf)) {
+    return { ok: false, reason: 'mismatch' };
+  }
+  consumedServerChallenges.set(parsed.nonce, parsed.exp);
+  return { ok: true };
 }
 
 function createVerificationProof(email: string): string {
@@ -956,32 +1081,54 @@ function escapeHtml(text: string): string {
     .replace(/'/g, '&#39;');
 }
 
+class EmailDeliveryError extends Error {
+  public readonly sandboxRestricted: boolean;
+  public readonly needsConfig: boolean;
+  constructor(message: string, opts?: { sandboxRestricted?: boolean; needsConfig?: boolean }) {
+    super(message);
+    this.sandboxRestricted = Boolean(opts?.sandboxRestricted);
+    this.needsConfig = Boolean(opts?.needsConfig);
+  }
+}
+
+function getEmailProviderConfigs() {
+  const resendKey = process.env.RESEND_API_KEY?.trim();
+  const resend = resendKey
+    ? {
+        provider: 'resend' as const,
+        apiKey: resendKey,
+        from: process.env.SMTP_FROM?.trim() || 'WORLDWIN <onboarding@resend.dev>',
+      }
+    : null;
+
+  const host = process.env.SMTP_HOST?.trim();
+  const user = process.env.SMTP_USER?.trim();
+  const pass = process.env.SMTP_PASS?.trim();
+  const port = Number(process.env.SMTP_PORT || 465);
+  const rawFrom = process.env.SMTP_FROM?.trim();
+  const smtpFrom = rawFrom && !/onboarding@resend\.dev/i.test(rawFrom) ? rawFrom : `WORLDWIN <${user}>`;
+  const smtp =
+    host && user && pass
+      ? {
+          provider: 'smtp' as const,
+          host,
+          port: Number.isFinite(port) && port > 0 ? port : 465,
+          user,
+          pass,
+          from: smtpFrom,
+        }
+      : null;
+
+  return { resend, smtp };
+}
+
 function getEmailProviderConfig():
   | { provider: 'resend'; apiKey: string; from: string }
   | { provider: 'smtp'; host: string; port: number; user: string; pass: string; from: string }
   | { provider: 'none' } {
-  const resendKey = process.env.RESEND_API_KEY?.trim();
-  if (resendKey) {
-    return {
-      provider: 'resend',
-      apiKey: resendKey,
-      from: process.env.SMTP_FROM?.trim() || 'WORLDWIN <onboarding@resend.dev>',
-    };
-  }
-  const host = process.env.SMTP_HOST?.trim();
-  const user = process.env.SMTP_USER?.trim();
-  const pass = process.env.SMTP_PASS?.trim();
-  if (host && user && pass) {
-    const port = Number(process.env.SMTP_PORT || 465);
-    return {
-      provider: 'smtp',
-      host,
-      port: Number.isFinite(port) && port > 0 ? port : 465,
-      user,
-      pass,
-      from: process.env.SMTP_FROM?.trim() || `WORLDWIN <${user}>`,
-    };
-  }
+  const { resend, smtp } = getEmailProviderConfigs();
+  if (smtp) return smtp;
+  if (resend) return resend;
   return { provider: 'none' };
 }
 
@@ -1001,19 +1148,19 @@ function pruneOtpStores(now: number) {
 }
 
 async function deliverVerificationEmail(toEmail: string, code: string): Promise<void> {
-  const cfg = getEmailProviderConfig();
-  if (cfg.provider === 'none') {
-    throw new Error('EMAIL_PROVIDER_NOT_CONFIGURED');
+  const { resend, smtp } = getEmailProviderConfigs();
+  if (!resend && !smtp) {
+    throw new EmailDeliveryError('Email delivery is not configured yet on the server.', { needsConfig: true });
   }
 
   const safeCode = escapeHtml(code);
   const safeRecipient = escapeHtml(toEmail);
   const subject = `${code} — WORLDWIN Verification Code`;
-  const text = `Your WORLDWIN verification code is ${code}. Enter this code inside the game within 10 minutes to verify your email, create your Game ID, and claim your 10 Coin Welcome Bonus.`;
+  const text = `Your WORLDWIN (${PUBLIC_APP_URL} / worldwin447.pk / worldwin447.vercel.app) verification code is ${code}. Enter this code inside the game within 10 minutes to verify your email, create your Game ID, and claim your 10 Coin Welcome Bonus.`;
   const html = `
     <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;background:#1A0706;color:#FEF3C7;border:2px solid #D97706;border-radius:16px;padding:24px;">
       <h2 style="margin:0 0 8px;color:#FBBF24;font-size:22px;">WORLDWIN</h2>
-      <p style="margin:0 0 16px;font-size:14px;color:#FDE68A;">Use the 6-digit verification code below for <strong>${safeRecipient}</strong> to verify your email, create your Game ID, and unlock your <strong>+10 Welcome Bonus Coins</strong>:</p>
+      <p style="margin:0 0 16px;font-size:14px;color:#FDE68A;">Use the 6-digit verification code below for <strong>${safeRecipient}</strong> to verify your email on <a href="https://worldwin447.com" style="color:#FCD34D;">worldwin447.com</a> · <a href="https://worldwin447.pk" style="color:#FCD34D;">worldwin447.pk</a> · <a href="https://worldwin447.vercel.app" style="color:#FCD34D;">worldwin447.vercel.app</a>, create your Game ID, and unlock your <strong>+10 Welcome Bonus Coins</strong>:</p>
       <div style="background:#0B0202;border:1px solid #F59E0B;border-radius:12px;padding:16px;text-align:center;margin:16px 0;">
         <span style="font-size:32px;font-weight:800;letter-spacing:10px;color:#FCD34D;font-family:monospace;">${safeCode}</span>
       </div>
@@ -1021,45 +1168,75 @@ async function deliverVerificationEmail(toEmail: string, code: string): Promise<
     </div>
   `;
 
-  if (cfg.provider === 'resend') {
-    const resp = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${cfg.apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from: cfg.from,
-        to: [toEmail],
+  let lastError: EmailDeliveryError | null = null;
+
+  if (smtp) {
+    try {
+      const transporter = nodemailer.createTransport({
+        host: smtp.host,
+        port: smtp.port,
+        secure: smtp.port === 465,
+        auth: {
+          user: smtp.user,
+          pass: smtp.pass,
+        },
+      });
+
+      await transporter.sendMail({
+        from: smtp.from,
+        to: toEmail,
         subject,
         text,
         html,
-      }),
-    });
-    if (!resp.ok) {
-      const errBody = await resp.text().catch(() => '');
-      throw new Error(`Resend delivery error (${resp.status}): ${errBody.slice(0, 120)}`);
+      });
+      return;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const isAuthErr = /535|EAUTH|Invalid login|Username and Password not accepted/i.test(msg);
+      lastError = new EmailDeliveryError(
+        isAuthErr
+          ? 'SMTP login rejected. Set a valid Gmail App Password in SMTP_PASS.'
+          : 'Could not send verification email via SMTP.',
+        { needsConfig: isAuthErr }
+      );
     }
-    return;
   }
 
-  const transporter = nodemailer.createTransport({
-    host: cfg.host,
-    port: cfg.port,
-    secure: cfg.port === 465,
-    auth: {
-      user: cfg.user,
-      pass: cfg.pass,
-    },
-  });
+  if (resend) {
+    try {
+      const resp = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resend.apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: resend.from,
+          to: [toEmail],
+          subject,
+          text,
+          html,
+        }),
+      });
+      if (resp.ok) {
+        return;
+      }
+      const errBody = await resp.text().catch(() => '');
+      const isSandbox =
+        resp.status === 403 ||
+        /testing emails|verify a domain|onboarding@resend\.dev/i.test(errBody);
+      lastError = new EmailDeliveryError(
+        isSandbox
+          ? 'Email 6-digit sender is in Resend testing mode (only sends to owner email until a domain or Gmail SMTP is verified).'
+          : `Could not send 6-digit email code (Resend ${resp.status}).`,
+        { sandboxRestricted: isSandbox, needsConfig: true }
+      );
+    } catch {
+      lastError = new EmailDeliveryError('Network error reaching Resend email service.');
+    }
+  }
 
-  await transporter.sendMail({
-    from: cfg.from,
-    to: toEmail,
-    subject,
-    text,
-    html,
-  });
+  throw lastError || new EmailDeliveryError('Could not send verification email.');
 }
 
 function sanitizeJsonObject(input: unknown): unknown {
@@ -1080,10 +1257,22 @@ function sanitizeJsonObject(input: unknown): unknown {
 async function startServer() {
   const app = express();
   app.disable('x-powered-by');
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'camera=(), geolocation=()');
+
+    const origin = req.headers.origin;
+    if (isAllowedCorsOrigin(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      if (req.method === 'OPTIONS') {
+        res.status(204).end();
+        return;
+      }
+    }
     next();
   });
   app.use(express.json({ limit: '64kb' }));
@@ -1474,6 +1663,7 @@ async function startServer() {
 
     const code = String(crypto.randomInt(100000, 1000000));
     const codeHash = hashOtpCode(email, code);
+    const challengeToken = createStatelessOtpChallenge(email, code);
 
     emailOtpStore.set(email, {
       codeHash,
@@ -1485,12 +1675,18 @@ async function startServer() {
 
     try {
       await deliverVerificationEmail(email, code);
-      res.json({ ok: true, expiresInSeconds: Math.floor(OTP_TTL_MS / 1000) });
+      res.json({ ok: true, expiresInSeconds: Math.floor(OTP_TTL_MS / 1000), challengeToken });
     } catch (err) {
       emailOtpStore.delete(email);
-      console.error('Email OTP send error:', err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error('Email OTP send error:', msg);
+      const isDeliveryErr = err instanceof EmailDeliveryError;
       res.status(502).json({
-        error: 'Could not send verification email. Check SMTP/Resend settings and try again.',
+        error: isDeliveryErr
+          ? err.message
+          : 'Could not send verification email. Check SMTP/Resend settings and try again.',
+        needsEmailConfig: isDeliveryErr ? err.needsConfig : true,
+        resendSandboxRestricted: isDeliveryErr ? err.sandboxRestricted : false,
       });
     }
   });
@@ -1498,6 +1694,7 @@ async function startServer() {
   app.post('/api/auth/email/verify-otp', (req, res) => {
     const email = normalizeEmailAddress(req.body?.email);
     const rawCode = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+    const challengeToken = typeof req.body?.challengeToken === 'string' ? req.body.challengeToken.trim() : '';
     if (!email || !/^\d{6}$/.test(rawCode)) {
       res.status(400).json({ error: 'Enter a valid email address and 6-digit code.' });
       return;
@@ -1505,43 +1702,56 @@ async function startServer() {
 
     const now = Date.now();
     const rec = emailOtpStore.get(email);
-    if (!rec || rec.expiresAt <= now) {
-      emailOtpStore.delete(email);
-      res.status(400).json({ error: 'Verification code expired or not found. Please send a new code.' });
-      return;
-    }
-
-    if (rec.attemptsLeft <= 0) {
-      emailOtpStore.delete(email);
-      res.status(429).json({ error: 'Too many wrong attempts. Please request a new code.' });
-      return;
-    }
-
-    const candidateHash = hashOtpCode(email, rawCode);
-    const matches = crypto.timingSafeEqual(
-      Buffer.from(candidateHash, 'hex'),
-      Buffer.from(rec.codeHash, 'hex')
-    );
-
-    if (!matches) {
-      rec.attemptsLeft -= 1;
+    if (rec && rec.expiresAt > now) {
       if (rec.attemptsLeft <= 0) {
         emailOtpStore.delete(email);
         res.status(429).json({ error: 'Too many wrong attempts. Please request a new code.' });
         return;
       }
-      emailOtpStore.set(email, rec);
-      res.status(400).json({
-        error: `Incorrect code. ${rec.attemptsLeft} attempts remaining.`,
-        attemptsLeft: rec.attemptsLeft,
-      });
+
+      const candidateHash = hashOtpCode(email, rawCode);
+      const matches = crypto.timingSafeEqual(
+        Buffer.from(candidateHash, 'hex'),
+        Buffer.from(rec.codeHash, 'hex')
+      );
+
+      if (!matches) {
+        rec.attemptsLeft -= 1;
+        if (rec.attemptsLeft <= 0) {
+          emailOtpStore.delete(email);
+          res.status(429).json({ error: 'Too many wrong attempts. Please request a new code.' });
+          return;
+        }
+        emailOtpStore.set(email, rec);
+        res.status(400).json({
+          error: `Incorrect code. ${rec.attemptsLeft} attempts remaining.`,
+          attemptsLeft: rec.attemptsLeft,
+        });
+        return;
+      }
+
+      // Consume OTP immediately so it cannot be replayed
+      emailOtpStore.delete(email);
+      const verificationProof = createVerificationProof(email);
+      res.json({ ok: true, email, verificationProof });
       return;
     }
 
-    // Consume OTP immediately so it cannot be replayed
     emailOtpStore.delete(email);
-    const verificationProof = createVerificationProof(email);
-    res.json({ ok: true, email, verificationProof });
+    if (challengeToken) {
+      const verdict = verifyStatelessOtpChallenge(challengeToken, email, rawCode);
+      if (verdict.ok === true) {
+        const verificationProof = createVerificationProof(email);
+        res.json({ ok: true, email, verificationProof });
+        return;
+      }
+      if (verdict.reason === 'mismatch') {
+        res.status(400).json({ error: 'Incorrect code. Please check your inbox and try again.' });
+        return;
+      }
+    }
+
+    res.status(400).json({ error: 'Verification code expired or not found. Please send a new code.' });
   });
 
   if (process.env.NODE_ENV !== 'production') {

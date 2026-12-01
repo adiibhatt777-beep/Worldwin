@@ -3,6 +3,7 @@ import { Bell, Globe, LogIn, LogOut, Music, Share2, Shield, Smartphone, Volume2,
 import { useCasino } from '../../context/CasinoContext';
 import { useTranslator } from '../../i18n/translations';
 import { LanguageCode } from '../../types/casino';
+import { getPublicAppUrl } from '../../utils/appUrls';
 import { PWAInstallButton } from '../PWAInstallButton';
 import { ModalShell } from './ModalShell';
 
@@ -33,7 +34,7 @@ export const SettingsModal: React.FC<{
   const t = useTranslator(language);
 
   const shareApp = async () => {
-    const url = typeof window !== 'undefined' ? window.location.origin : '';
+    const url = getPublicAppUrl();
     if (navigator.share) {
       try {
         await navigator.share({
@@ -47,7 +48,7 @@ export const SettingsModal: React.FC<{
       }
     }
     navigator.clipboard?.writeText(url);
-    notifyToast('App URL copied for mobile sharing!', 'green');
+    notifyToast(`App URL copied (${url}) for mobile sharing!`, 'green');
   };
 
   return (

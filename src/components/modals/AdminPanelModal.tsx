@@ -26,6 +26,7 @@ import { CASINO_GAMES, useCasino } from '../../context/CasinoContext';
 import { auth } from '../../firebase';
 import { GatewayChannel, NoticeMessage, PaymentGateway } from '../../types/casino';
 import { AutoTableId, TigerDragonTableId, TigerDragonWinner } from '../../types/live';
+import { getApiUrl, getFallbackBackendApiUrl } from '../../utils/appUrls';
 import { formatChips, makeSafeId } from '../../utils/crypto';
 import { compressQrImageFile, isSafeRasterDataUrl, resolveQrRenderSrc } from '../../utils/qr';
 import { RANK_LABELS } from '../games/PlayingCard';
@@ -143,11 +144,14 @@ export const AdminPanelModal: React.FC<{ onClose: () => void }> = ({ onClose }) 
     let cancelled = false;
     auth.currentUser
       .getIdToken()
-      .then((token) =>
-        fetch('/api/admin/protected-config', {
-          headers: { Authorization: `Bearer ${token}` },
-        })
-      )
+      .then(async (token) => {
+        const init = { headers: { Authorization: `Bearer ${token}` } };
+        const resp = await fetch(getApiUrl('/api/admin/protected-config'), init);
+        if (resp.status === 404) {
+          return fetch(getFallbackBackendApiUrl('/api/admin/protected-config'), init);
+        }
+        return resp;
+      })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!cancelled && data?.config) {
@@ -1306,7 +1310,7 @@ export const AdminPanelModal: React.FC<{ onClose: () => void }> = ({ onClose }) 
                 setSavingSecurity(true);
                 try {
                   const token = await auth.currentUser.getIdToken();
-                  const resp = await fetch('/api/admin/protected-config', {
+                  const postInit: RequestInit = {
                     method: 'POST',
                     headers: {
                       'Content-Type': 'application/json',
@@ -1316,7 +1320,11 @@ export const AdminPanelModal: React.FC<{ onClose: () => void }> = ({ onClose }) 
                       aviatorHouseEdgePercent: edgeInput,
                       aviatorMaxMultiplierCap: maxCapInput,
                     }),
-                  });
+                  };
+                  let resp = await fetch(getApiUrl('/api/admin/protected-config'), postInit);
+                  if (resp.status === 404) {
+                    resp = await fetch(getFallbackBackendApiUrl('/api/admin/protected-config'), postInit);
+                  }
                   const data = await resp.json();
                   if (resp.ok && data?.config) {
                     setProtectedConfig(data.config);

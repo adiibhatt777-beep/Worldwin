@@ -48,6 +48,7 @@ import {
   TigerDragonWinner,
   VoiceAudioIncomingMessage,
 } from '../types/live';
+import { getApiUrl, getFallbackBackendApiUrl, getLiveWsUrl } from '../utils/appUrls';
 import { makeSafeId, sha256Hex } from '../utils/crypto';
 import { sanitizeQrCodeData, sanitizeQrImageUrl } from '../utils/qr';
 import { casinoSound } from '../utils/sound';
@@ -238,6 +239,8 @@ interface CasinoContextValue {
   myRounds: GameRound[];
   toasts: ToastMessage[];
   notifyToast: (text: string, tone?: 'gold' | 'green' | 'red') => void;
+  awaitingEmailVerification: boolean;
+  refreshEmailVerification: (silent?: boolean) => Promise<boolean>;
   loginWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
   playRoundMutation: (params: {
@@ -295,6 +298,7 @@ const CasinoContext = createContext<CasinoContextValue | null>(null);
 export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [awaitingEmailVerification, setAwaitingEmailVerification] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [isAdminDoc, setIsAdminDoc] = useState(false);
 
@@ -415,9 +419,29 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Auth listener
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (user) => {
+      let requiresEmailVerify = false;
+      if (user && !user.emailVerified && user.providerData?.some((p) => p.providerId === 'password')) {
+        try {
+          const pendingEmail = (window.sessionStorage.getItem('worldwin_require_email_verify') || '').trim().toLowerCase();
+          if (pendingEmail && pendingEmail === (user.email || '').trim().toLowerCase()) {
+            requiresEmailVerify = true;
+          }
+        } catch {
+          // Ignore storage error
+        }
+      } else if (user?.emailVerified) {
+        try {
+          window.sessionStorage.removeItem('worldwin_require_email_verify');
+        } catch {
+          // Ignore storage error
+        }
+      }
+
+      setAwaitingEmailVerification(requiresEmailVerify);
       setFirebaseUser(user);
       setAuthReady(true);
       if (!user) {
+        setAwaitingEmailVerification(false);
         setProfile(null);
         setIsAdminDoc(false);
         setMyTransactions([]);
@@ -434,7 +458,7 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // Bootstrap User Document on first sign-in & check Admin status
   useEffect(() => {
-    if (!authReady || !firebaseUser) return;
+    if (!authReady || !firebaseUser || awaitingEmailVerification) return;
     let cancelled = false;
 
     async function ensureUserBootstrap() {
@@ -446,9 +470,24 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (!snap.exists()) {
           const numericId = String(100000 + (Math.abs(uid.split('').reduce((a, c) => a + c.charCodeAt(0) * 31, 0)) % 899999));
           const phoneDigits = (firebaseUser.phoneNumber || '').slice(-4);
-          const fallbackName = phoneDigits ? `Player${phoneDigits}` : 'RoyalPlayer';
-          const displayName = (firebaseUser.displayName || firebaseUser.email?.split('@')[0] || fallbackName)
-            .slice(0, FIELD_LIMITS.DISPLAY_NAME_MAX);
+          const fallbackName = phoneDigits ? `Player${phoneDigits}` : 'WorldWinPlayer';
+          let pendingDisplayName = '';
+          if (typeof window !== 'undefined') {
+            try {
+              pendingDisplayName = (window.sessionStorage.getItem('worldwin_pending_display_name') || '').trim();
+              if (pendingDisplayName) {
+                window.sessionStorage.removeItem('worldwin_pending_display_name');
+              }
+            } catch {
+              // Ignore storage restrictions
+            }
+          }
+          const displayName = (
+            pendingDisplayName ||
+            firebaseUser.displayName ||
+            firebaseUser.email?.split('@')[0] ||
+            fallbackName
+          ).slice(0, FIELD_LIMITS.DISPLAY_NAME_MAX);
           const referralCode = `TAJ${numericId}`;
 
           const batch = writeBatch(db);
@@ -515,11 +554,11 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return () => {
       cancelled = true;
     };
-  }, [authReady, firebaseUser]);
+  }, [authReady, firebaseUser, awaitingEmailVerification]);
 
   // Seed default gateways, settings, and welcome notice when Admin logs in and collections are empty
   useEffect(() => {
-    if (!authReady || !firebaseUser || !isAdmin || seededRef.current) return;
+    if (!authReady || !firebaseUser || awaitingEmailVerification || !isAdmin || seededRef.current) return;
     seededRef.current = true;
 
     async function seedDefaultsIfEmpty() {
@@ -563,11 +602,11 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
 
     seedDefaultsIfEmpty();
-  }, [authReady, firebaseUser, isAdmin]);
+  }, [authReady, firebaseUser, awaitingEmailVerification, isAdmin]);
 
   // Attach real-time Firestore listeners ONLY when authenticated
   useEffect(() => {
-    if (!authReady || !firebaseUser) return;
+    if (!authReady || !firebaseUser || awaitingEmailVerification) return;
     const uid = firebaseUser.uid;
 
     const unsubProfile = onSnapshot(
@@ -692,7 +731,7 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       unsubReferrals();
       unsubRounds();
     };
-  }, [authReady, firebaseUser, notifyToast]);
+  }, [authReady, firebaseUser, awaitingEmailVerification, notifyToast]);
 
   // Apply URL referral code automatically once profile loads if not yet referred
   useEffect(() => {
@@ -879,13 +918,63 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const loginWithGoogle = useCallback(async () => {
     try {
       await signInWithGoogle();
-      notifyToast('Signed in to Cloud Casino!', 'green');
+      notifyToast('Signed in to WORLDWIN!', 'green');
     } catch (err) {
-      notifyToast(err instanceof Error ? err.message : 'Google Sign-In failed.', 'red');
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err ? String((err as { code: string }).code) : '';
+      if (code === 'auth/unauthorized-domain') {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'worldwin447.vercel.app';
+        notifyToast(
+          `Add "${host}" in Firebase Console -> Authentication -> Settings -> Authorized domains.`,
+          'red'
+        );
+      } else {
+        notifyToast(err instanceof Error ? err.message : 'Google Sign-In failed.', 'red');
+      }
     }
   }, [notifyToast]);
 
+  const refreshEmailVerification = useCallback(
+    async (silent = false) => {
+      const current = auth.currentUser;
+      if (!current) return false;
+      try {
+        await current.reload();
+        if (current.emailVerified) {
+          await current.getIdToken(true);
+          try {
+            window.sessionStorage.removeItem('worldwin_require_email_verify');
+          } catch {
+            // Ignore storage error
+          }
+          setAwaitingEmailVerification(false);
+          setFirebaseUser(auth.currentUser);
+          if (!silent) {
+            notifyToast('Email verified! Creating your Game ID & +10 Bonus Coins...', 'green');
+          }
+          return true;
+        }
+        if (!silent) {
+          notifyToast('Email not verified yet. Open your inbox & click the verification link first.', 'red');
+        }
+        return false;
+      } catch {
+        if (!silent) {
+          notifyToast('Could not check verification status. Please try again.', 'red');
+        }
+        return false;
+      }
+    },
+    [notifyToast]
+  );
+
   const logout = useCallback(async () => {
+    try {
+      window.sessionStorage.removeItem('worldwin_require_email_verify');
+    } catch {
+      // Ignore storage error
+    }
+    setAwaitingEmailVerification(false);
     await signOutUser();
     notifyToast('Signed out.', 'gold');
   }, [notifyToast]);
@@ -1816,8 +1905,7 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     const connect = () => {
       if (closed) return;
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${proto}//${window.location.host}/ws`;
+      const wsUrl = getLiveWsUrl();
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
@@ -1867,8 +1955,8 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     connect();
     // Initial REST fetch fallback
-    fetch('/api/live/state')
-      .then((r) => (r.ok ? r.json() : null))
+    fetch(getApiUrl('/api/live/state'))
+      .then((r) => (r.ok ? r.json() : fetch(getFallbackBackendApiUrl('/api/live/state')).then((fb) => (fb.ok ? fb.json() : null))))
       .then((data) => {
         if (data?.publicState) setLiveState(data.publicState);
       })
@@ -1962,14 +2050,18 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!isAdmin || !auth.currentUser) return false;
       try {
         const token = await auth.currentUser.getIdToken();
-        const resp = await fetch('/api/live/admin-control', {
+        const requestInit: RequestInit = {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${token}`,
           },
           body: JSON.stringify(payload),
-        });
+        };
+        let resp = await fetch(getApiUrl('/api/live/admin-control'), requestInit);
+        if (resp.status === 404) {
+          resp = await fetch(getFallbackBackendApiUrl('/api/live/admin-control'), requestInit);
+        }
         if (!resp.ok) {
           notifyToast('Failed to update live game control.', 'red');
           return false;
@@ -2036,6 +2128,8 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       myRounds,
       toasts,
       notifyToast,
+      awaitingEmailVerification,
+      refreshEmailVerification,
       loginWithGoogle,
       logout,
       playRoundMutation,
@@ -2119,6 +2213,8 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       myRounds,
       toasts,
       notifyToast,
+      awaitingEmailVerification,
+      refreshEmailVerification,
       loginWithGoogle,
       logout,
       playRoundMutation,

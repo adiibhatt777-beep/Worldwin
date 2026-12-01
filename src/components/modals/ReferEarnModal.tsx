@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Check, Copy, Gift, Share2, Users } from 'lucide-react';
 import { useCasino } from '../../context/CasinoContext';
 import { useTranslator } from '../../i18n/translations';
+import { getShareInviteUrl } from '../../utils/appUrls';
 import { formatChips } from '../../utils/crypto';
 import { ModalShell } from './ModalShell';
 
@@ -22,12 +23,7 @@ export const ReferEarnModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
   const [friendCode, setFriendCode] = useState('');
   const [copied, setCopied] = useState(false);
 
-  const shareUrl =
-    typeof window !== 'undefined' && profile
-      ? `${window.location.origin}/?ref=${profile.referralCode}`
-      : typeof window !== 'undefined'
-        ? window.location.origin
-        : '';
+  const shareUrl = getShareInviteUrl(profile?.referralCode);
 
   const copyInvite = () => {
     navigator.clipboard?.writeText(shareUrl);

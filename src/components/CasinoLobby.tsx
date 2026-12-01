@@ -33,6 +33,7 @@ import {
 import { CASINO_GAMES, useCasino } from '../context/CasinoContext';
 import { useTranslator } from '../i18n/translations';
 import { GameCategory, GameId, LanguageCode } from '../types/casino';
+import { getPublicAppUrl, getShareInviteUrl, PK_APP_URL, PRIMARY_APP_URL, VERCEL_APP_URL } from '../utils/appUrls';
 import { formatChips } from '../utils/crypto';
 import { casinoSound } from '../utils/sound';
 import { GameArtwork } from './GameArtwork';
@@ -93,6 +94,7 @@ export const CasinoLobby: React.FC = () => {
   const {
     authReady,
     firebaseUser,
+    awaitingEmailVerification,
     profile,
     isAdmin,
     isGuestMode,
@@ -166,9 +168,7 @@ export const CasinoLobby: React.FC = () => {
   };
 
   const handleShareApp = async () => {
-    const url = profile
-      ? `${window.location.origin}/?ref=${profile.referralCode}`
-      : window.location.origin;
+    const url = getShareInviteUrl(profile?.referralCode);
     if (navigator.share) {
       try {
         await navigator.share({
@@ -182,7 +182,7 @@ export const CasinoLobby: React.FC = () => {
       }
     }
     navigator.clipboard?.writeText(url);
-    notifyToast('Share link copied! Open on any mobile browser.', 'green');
+    notifyToast(`Share link copied (${getPublicAppUrl()})!`, 'green');
   };
 
   const activeGameMeta = CASINO_GAMES.find((g) => g.id === activeGame);
@@ -195,7 +195,7 @@ export const CasinoLobby: React.FC = () => {
     );
   }
 
-  if (!firebaseUser) {
+  if (!firebaseUser || awaitingEmailVerification) {
     return <SignInGate />;
   }
 
@@ -1012,8 +1012,35 @@ export const CasinoLobby: React.FC = () => {
               {t('deposit')}
             </button>
           </div>
-          <div className="text-[11px] text-[#5E5242] font-medium text-center sm:text-right">
-            © {new Date().getFullYear()} WORLDWIN · Encrypted Cloud Wallet
+          <div className="text-[11px] text-[#5E5242] font-medium text-center sm:text-right flex items-center gap-1.5 flex-wrap justify-center">
+            <a
+              href={PRIMARY_APP_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="font-mono-num font-bold text-[#9A6816] hover:underline"
+            >
+              worldwin447.com
+            </a>
+            <span className="text-[#C8B894]">·</span>
+            <a
+              href={PK_APP_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="font-mono-num font-bold text-[#9A6816] hover:underline"
+            >
+              worldwin447.pk
+            </a>
+            <span className="text-[#C8B894]">·</span>
+            <a
+              href={VERCEL_APP_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="font-mono-num font-bold text-[#9A6816] hover:underline"
+            >
+              worldwin447.vercel.app
+            </a>
+            <span className="text-[#C8B894]">·</span>
+            <span>© {new Date().getFullYear()} WORLDWIN</span>
           </div>
         </footer>
       </main>
