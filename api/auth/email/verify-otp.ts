@@ -6,7 +6,7 @@ import {
   readJsonBody,
   sendJson,
   verifyStatelessChallenge,
-} from '../../_lib/emailOtpCore';
+} from '../../_lib/emailOtpCore.js';
 
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (applyCorsAndSecurityHeaders(req, res)) return;

@@ -195,19 +195,35 @@ export const SignInGate: React.FC = () => {
 
   const postAuthJson = async (path: string, body: Record<string, unknown>) => {
     const primaryUrl = getApiUrl(path);
+    const fallbackUrl = getFallbackBackendApiUrl(path);
     try {
       const resp = await fetch(primaryUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
-      if (resp.status !== 404) {
+      if (resp.status !== 404 && (resp.status < 500 || primaryUrl === fallbackUrl)) {
         return resp;
       }
+      if (primaryUrl === fallbackUrl) {
+        return resp;
+      }
+      const fallbackResp = await fetch(fallbackUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const contentType = fallbackResp.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        return fallbackResp;
+      }
+      return resp;
     } catch {
-      // Fallback to hosted live backend if local route is unreachable
+      if (primaryUrl === fallbackUrl) {
+        throw new Error('Network error');
+      }
     }
-    return fetch(getFallbackBackendApiUrl(path), {
+    return fetch(fallbackUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -229,15 +245,15 @@ export const SignInGate: React.FC = () => {
       const resp = await postAuthJson('/api/auth/email/send-otp', { email: cleanEmail });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) {
-        if (data?.resendSandboxRestricted || data?.needsEmailConfig) {
+        if (data?.resendSandboxRestricted || data?.needsEmailConfig || resp.status >= 500 || !data?.error) {
           setEmailConfigHelp(true);
           setEmailVerifyMethod('firebase_link');
           setErrorMsg(
-            `${data?.error || '6-digit SMTP/Resend sender unavailable.'} Switched below to Firebase Email Verification so you can verify your email directly and create your Game ID.`
+            `${data?.error || '6-digit SMTP email service returned a server error.'} Switched below to Firebase Email Verification so you can verify your email directly and create your Game ID.`
           );
           return;
         }
-        setErrorMsg(data?.error || 'Could not send email verification code.');
+        setErrorMsg(data.error);
         return;
       }
 

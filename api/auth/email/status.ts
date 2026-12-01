@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { applyCorsAndSecurityHeaders, getEmailProviderConfig, sendJson } from '../../_lib/emailOtpCore';
+import { applyCorsAndSecurityHeaders, getEmailProviderConfig, sendJson } from '../../_lib/emailOtpCore.js';
 
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (applyCorsAndSecurityHeaders(req, res)) return;

@@ -11,7 +11,7 @@ import {
   OTP_TTL_MS,
   readJsonBody,
   sendJson,
-} from '../../_lib/emailOtpCore';
+} from '../../_lib/emailOtpCore.js';
 
 const warmEmailCooldowns = new Map<string, number>();
 
@@ -75,13 +75,13 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     warmEmailCooldowns.delete(email);
     const msg = err instanceof Error ? err.message : String(err);
     console.error('Vercel Email OTP send error:', msg);
-    const isDeliveryErr = err instanceof EmailDeliveryError;
+    const deliveryErr = err instanceof EmailDeliveryError ? err : null;
     sendJson(res, 502, {
-      error: isDeliveryErr
-        ? err.message
+      error: deliveryErr
+        ? deliveryErr.message
         : 'Could not send verification email. Check SMTP/Resend settings and try again.',
-      needsEmailConfig: isDeliveryErr ? err.needsConfig : true,
-      resendSandboxRestricted: isDeliveryErr ? err.sandboxRestricted : false,
+      needsEmailConfig: deliveryErr ? deliveryErr.needsConfig : true,
+      resendSandboxRestricted: deliveryErr ? deliveryErr.sandboxRestricted : false,
     });
   }
 }
