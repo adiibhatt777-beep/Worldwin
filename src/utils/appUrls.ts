@@ -8,8 +8,7 @@ export const PRIMARY_APP_URL = 'https://worldwin447.com';
 export const VERCEL_APP_URL = 'https://worldwin447.vercel.app';
 export const PK_APP_URL = 'https://worldwin447.pk';
 
-export const DEFAULT_LIVE_BACKEND_URL =
-  'https://ais-pre-rvl264mcnawqfydwwqmgjb-14466554242.asia-northeast1.run.app';
+export const DEFAULT_LIVE_BACKEND_URL = 'https://worldwin-444.ai.studio';
 
 const OFFICIAL_HOSTNAMES = new Set([
   'worldwin447.com',

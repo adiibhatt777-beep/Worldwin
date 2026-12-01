@@ -959,7 +959,10 @@ function isAllowedCorsOrigin(origin: string | undefined): origin is string {
   if (ALLOWED_CORS_ORIGINS.has(origin)) return true;
   try {
     const parsed = new URL(origin);
-    if (parsed.protocol === 'https:' && parsed.hostname.endsWith('.asia-northeast1.run.app')) {
+    if (
+      parsed.protocol === 'https:' &&
+      (parsed.hostname.endsWith('.asia-northeast1.run.app') || parsed.hostname.endsWith('.ai.studio'))
+    ) {
       return true;
     }
     if (
@@ -1106,18 +1109,31 @@ function getEmailProviderConfigs() {
 
   const user = (
     process.env.SMTP_USER ||
+    process.env.SMTP_USERNAME ||
+    process.env.SMTP_EMAIL ||
     process.env.GMAIL_USER ||
     process.env.EMAIL_USER ||
+    process.env.MAIL_USER ||
     ''
   ).trim();
   const rawPass = (
     process.env.SMTP_PASS ||
+    process.env.SMTP_PASSWORD ||
     process.env.GMAIL_APP_PASSWORD ||
     process.env.GMAIL_PASS ||
+    process.env.GMAIL_PASSWORD ||
     process.env.EMAIL_PASS ||
+    process.env.EMAIL_PASSWORD ||
+    process.env.MAIL_PASS ||
+    process.env.MAIL_PASSWORD ||
     ''
   ).trim();
-  const explicitHost = process.env.SMTP_HOST?.trim();
+  const explicitHost = (
+    process.env.SMTP_HOST ||
+    process.env.EMAIL_HOST ||
+    process.env.MAIL_HOST ||
+    ''
+  ).trim();
   const inferredGmailHost = /@(gmail|googlemail)\.com$/i.test(user) ? 'smtp.gmail.com' : '';
   const host = explicitHost || inferredGmailHost;
   const isGmailHost = /gmail\.com$/i.test(host);
@@ -1125,7 +1141,7 @@ function getEmailProviderConfigs() {
     isGmailHost && /^([a-z0-9]{4}\s+){3}[a-z0-9]{4}$/i.test(rawPass)
       ? rawPass.replace(/\s+/g, '')
       : rawPass;
-  const port = Number(process.env.SMTP_PORT || 465);
+  const port = Number(process.env.SMTP_PORT || process.env.EMAIL_PORT || process.env.MAIL_PORT || 465);
   const rawFrom = process.env.SMTP_FROM?.trim();
   const smtpFrom = rawFrom && !/onboarding@resend\.dev/i.test(rawFrom) ? rawFrom : `WORLDWIN <${user}>`;
   const smtp =
@@ -1197,6 +1213,9 @@ async function deliverVerificationEmail(toEmail: string, code: string): Promise<
         host: smtp.host,
         port: smtp.port,
         secure: smtp.port === 465,
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
+        socketTimeout: 15000,
         auth: {
           user: smtp.user,
           pass: smtp.pass,
