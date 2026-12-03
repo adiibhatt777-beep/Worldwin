@@ -988,7 +988,7 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const code =
         typeof err === 'object' && err !== null && 'code' in err ? String((err as { code: string }).code) : '';
       if (code === 'auth/unauthorized-domain') {
-        const host = typeof window !== 'undefined' ? window.location.hostname : 'worldwin447.vercel.app';
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'worldwin447.com';
         notifyToast(
           `Add "${host}" in Firebase Console -> Authentication -> Settings -> Authorized domains.`,
           'red'
@@ -1667,7 +1667,7 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     let reconnectTimer: number | null = null;
     let retryDelayMs = 1500;
 
-    // 200ms local wall-clock auto-play loop whenever WebSocket stream is offline (e.g. static Vercel hosts)
+    // 200ms local wall-clock auto-play loop whenever WebSocket stream is offline
     const fallbackTickTimer = window.setInterval(() => {
       if (closed) return;
       if (Date.now() - lastWsStateAtRef.current > 1500) {

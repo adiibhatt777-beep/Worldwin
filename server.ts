@@ -940,8 +940,6 @@ const ALLOWED_CORS_ORIGINS = new Set<string>([
   'https://www.worldwin447.com',
   'https://worldwin447.pk',
   'https://www.worldwin447.pk',
-  'https://worldwin447.vercel.app',
-  'https://www.worldwin447.vercel.app',
   'http://localhost:3000',
   'http://127.0.0.1:3000',
 ]);
@@ -967,8 +965,7 @@ function isAllowedCorsOrigin(origin: string | undefined): origin is string {
     }
     if (
       parsed.protocol === 'https:' &&
-      (parsed.hostname === 'worldwin447.vercel.app' ||
-        parsed.hostname === 'worldwin447.com' ||
+      (parsed.hostname === 'worldwin447.com' ||
         parsed.hostname === 'www.worldwin447.com' ||
         parsed.hostname === 'worldwin447.pk' ||
         parsed.hostname === 'www.worldwin447.pk')
@@ -1193,11 +1190,11 @@ async function deliverVerificationEmail(toEmail: string, code: string): Promise<
   const safeCode = escapeHtml(code);
   const safeRecipient = escapeHtml(toEmail);
   const subject = `${code} — WORLDWIN Verification Code`;
-  const text = `Your WORLDWIN (${PUBLIC_APP_URL} / worldwin447.pk / worldwin447.vercel.app) verification code is ${code}. Enter this code inside the game within 10 minutes to verify your email, create your Game ID, and claim your 10 Coin Welcome Bonus.`;
+  const text = `Your WORLDWIN (${PUBLIC_APP_URL} / worldwin447.pk) verification code is ${code}. Enter this code inside the game within 10 minutes to verify your email and create your Game ID.`;
   const html = `
     <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;background:#1A0706;color:#FEF3C7;border:2px solid #D97706;border-radius:16px;padding:24px;">
       <h2 style="margin:0 0 8px;color:#FBBF24;font-size:22px;">WORLDWIN</h2>
-      <p style="margin:0 0 16px;font-size:14px;color:#FDE68A;">Use the 6-digit verification code below for <strong>${safeRecipient}</strong> to verify your email on <a href="https://worldwin447.com" style="color:#FCD34D;">worldwin447.com</a> · <a href="https://worldwin447.pk" style="color:#FCD34D;">worldwin447.pk</a> · <a href="https://worldwin447.vercel.app" style="color:#FCD34D;">worldwin447.vercel.app</a>, create your Game ID, and unlock your <strong>+10 Welcome Bonus Coins</strong>:</p>
+      <p style="margin:0 0 16px;font-size:14px;color:#FDE68A;">Use the 6-digit verification code below for <strong>${safeRecipient}</strong> to verify your email on <a href="https://worldwin447.com" style="color:#FCD34D;">worldwin447.com</a> · <a href="https://worldwin447.pk" style="color:#FCD34D;">worldwin447.pk</a> and create your real-money Game ID:</p>
       <div style="background:#0B0202;border:1px solid #F59E0B;border-radius:12px;padding:16px;text-align:center;margin:16px 0;">
         <span style="font-size:32px;font-weight:800;letter-spacing:10px;color:#FCD34D;font-family:monospace;">${safeCode}</span>
       </div>

@@ -34,7 +34,7 @@ import {
 import { CASINO_GAMES, useCasino } from '../context/CasinoContext';
 import { useTranslator } from '../i18n/translations';
 import { GameCategory, GameId, LanguageCode } from '../types/casino';
-import { getPublicAppUrl, getShareInviteUrl, PK_APP_URL, PRIMARY_APP_URL, VERCEL_APP_URL } from '../utils/appUrls';
+import { getPublicAppUrl, getShareInviteUrl, PK_APP_URL, PRIMARY_APP_URL } from '../utils/appUrls';
 import { formatChips } from '../utils/crypto';
 import { casinoSound } from '../utils/sound';
 import { GameArtwork } from './GameArtwork';
@@ -1113,15 +1113,6 @@ export const CasinoLobby: React.FC = () => {
               className="font-mono-num font-bold text-[#F2D37D] hover:underline"
             >
               worldwin447.pk
-            </a>
-            <span className="text-[#E5C16C]/30">·</span>
-            <a
-              href={VERCEL_APP_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="font-mono-num font-bold text-[#F2D37D] hover:underline"
-            >
-              worldwin447.vercel.app
             </a>
             <span className="text-[#E5C16C]/30">·</span>
             <span>© {new Date().getFullYear()} WORLDWIN</span>

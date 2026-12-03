@@ -3,14 +3,11 @@ const AUTHORIZED_EXACT_HOSTS = new Set([
   'www.worldwin447.com',
   'worldwin447.pk',
   'www.worldwin447.pk',
-  'worldwin447.vercel.app',
-  'www.worldwin447.vercel.app',
   'localhost',
   '127.0.0.1',
 ]);
 
 const AUTHORIZED_SUFFIXES = [
-  '.vercel.app',
   '.ai.studio',
   '.run.app',
   '.web.app',

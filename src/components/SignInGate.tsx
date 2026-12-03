@@ -1163,9 +1163,8 @@ export const SignInGate: React.FC = () => {
                             <code className="font-mono font-bold text-[#F5EFE0]">
                               {typeof window !== 'undefined' ? window.location.hostname : 'worldwin447.com'}
                             </code>
-                            , <code className="font-mono font-bold text-[#F5EFE0]">worldwin447.com</code>,{' '}
-                            <code className="font-mono font-bold text-[#F5EFE0]">worldwin447.pk</code>, and{' '}
-                            <code className="font-mono font-bold text-[#F5EFE0]">worldwin447.vercel.app</code> under Authentication →
+                            , <code className="font-mono font-bold text-[#F5EFE0]">worldwin447.com</code>, and{' '}
+                            <code className="font-mono font-bold text-[#F5EFE0]">worldwin447.pk</code> under Authentication →
                             Settings → Authorized domains.
                           </p>
                           <div className="flex items-center gap-3 flex-wrap pt-0.5">

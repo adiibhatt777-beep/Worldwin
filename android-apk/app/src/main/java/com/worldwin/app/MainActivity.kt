@@ -30,7 +30,6 @@ class MainActivity : AppCompatActivity() {
         "www.worldwin447.com",
         "worldwin447.pk",
         "www.worldwin447.pk",
-        "worldwin447.vercel.app",
         "accounts.google.com",
         "apis.google.com"
     )

@@ -1,11 +1,9 @@
 export const OFFICIAL_DOMAINS = [
   'https://worldwin447.com',
   'https://worldwin447.pk',
-  'https://worldwin447.vercel.app',
 ] as const;
 
 export const PRIMARY_APP_URL = 'https://worldwin447.com';
-export const VERCEL_APP_URL = 'https://worldwin447.vercel.app';
 export const PK_APP_URL = 'https://worldwin447.pk';
 
 export const DEFAULT_LIVE_BACKEND_URL = 'https://worldwin-447.ai.studio';
@@ -15,8 +13,6 @@ const OFFICIAL_HOSTNAMES = new Set([
   'www.worldwin447.com',
   'worldwin447.pk',
   'www.worldwin447.pk',
-  'worldwin447.vercel.app',
-  'www.worldwin447.vercel.app',
 ]);
 
 function stripTrailingSlash(url: string): string {
@@ -25,13 +21,13 @@ function stripTrailingSlash(url: string): string {
 
 export function isOfficialPublicHost(hostname?: string): boolean {
   const host = (hostname || (typeof window !== 'undefined' ? window.location.hostname : '')).toLowerCase();
-  return OFFICIAL_HOSTNAMES.has(host) || /(^|\.)vercel\.app$/i.test(host);
+  return OFFICIAL_HOSTNAMES.has(host);
 }
 
 /**
  * Canonical public website URL for sharing, referrals, and verification notices.
- * Uses the active official domain (worldwin447.com / worldwin447.pk / worldwin447.vercel.app)
- * when running on one, or VITE_PUBLIC_APP_URL, defaulting to https://worldwin447.vercel.app.
+ * Uses the active official domain (worldwin447.com / worldwin447.pk)
+ * when running on one, or VITE_PUBLIC_APP_URL, defaulting to https://worldwin447.com.
  */
 export function getPublicAppUrl(): string {
   const configured =
@@ -44,7 +40,7 @@ export function getPublicAppUrl(): string {
   if (configured && /^https?:\/\//i.test(configured)) {
     return stripTrailingSlash(configured);
   }
-  return VERCEL_APP_URL;
+  return PRIMARY_APP_URL;
 }
 
 export function getShareInviteUrl(referralCode?: string | null): string {
@@ -80,7 +76,7 @@ export function getFallbackBackendApiUrl(path: string): string {
 
 /**
  * WebSocket URL for real-time game state & admin previews.
- * On Vercel / custom domain deployments (worldwin447.com, worldwin447.pk, worldwin447.vercel.app)
+ * On custom domain deployments (worldwin447.com, worldwin447.pk)
  * where same-origin WS upgrade is unavailable, routes WebSocket traffic to the live backend.
  */
 export function getLiveWsUrl(): string {
