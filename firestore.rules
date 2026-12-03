@@ -277,9 +277,11 @@ service cloud.firestore {
         && incoming().uid == uid
         && incoming().role == 'player'
         && incoming().isBanned == false
-        && incoming().balance == 10
+        && incoming().balance == 0
         && incoming().bonusBalance == 0
         && incoming().vaultBalance == 0
+        && (!('todayBonus' in incoming()) || incoming().todayBonus == 0)
+        && (!('tomorrowBonus' in incoming()) || incoming().tomorrowBonus == 0)
         && incoming().totalWagered == 0
         && incoming().totalWon == 0
         && incoming().biggestWin == 0
@@ -301,35 +303,11 @@ service cloud.firestore {
           && (!('referredBy' in existing()) || incoming().referredBy == existing().referredBy)
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly([
-            'displayName', 'avatarUrl', 'vipLevel', 'balance', 'bonusBalance',
-            'vaultBalance', 'todayBonus', 'tomorrowBonus', 'lastDailyClaimDate',
-            'lastDailyCheckInAt', 'dailyCheckInStreak',
-            'lastFortuneWheelAt', 'lastFortuneWheelReward',
-            'totalWagered', 'totalWon', 'biggestWin', 'referralCount',
-            'referralEarnings', 'pinHash', 'savedPaymentAccount',
-            'savedPaymentMethod', 'language', 'referredBy', 'updatedAt'
+            'displayName', 'avatarUrl', 'vipLevel', 'balance', 'vaultBalance',
+            'totalWagered', 'totalWon', 'biggestWin', 'pinHash',
+            'savedPaymentAccount', 'savedPaymentMethod', 'language', 'referredBy', 'updatedAt'
           ])
-          && (!incoming().diff(existing()).affectedKeys().hasAny(['lastDailyCheckInAt', 'dailyCheckInStreak']) || (
-            incoming().diff(existing()).affectedKeys().hasAll(['lastDailyCheckInAt'])
-            && incoming().lastDailyCheckInAt == request.time
-            && (!('lastDailyCheckInAt' in existing()) || request.time >= existing().lastDailyCheckInAt + duration.value(24, 'h'))
-            && (!('dailyCheckInStreak' in incoming()) || (
-              (!('dailyCheckInStreak' in existing()) && incoming().dailyCheckInStreak == 1) ||
-              ('dailyCheckInStreak' in existing() && (
-                incoming().dailyCheckInStreak == 1 ||
-                incoming().dailyCheckInStreak == existing().dailyCheckInStreak + 1
-              ))
-            ))
-          ))
-          && (!incoming().diff(existing()).affectedKeys().hasAny(['lastFortuneWheelAt', 'lastFortuneWheelReward']) || (
-            incoming().diff(existing()).affectedKeys().hasAll(['lastFortuneWheelAt', 'lastFortuneWheelReward'])
-            && incoming().lastFortuneWheelAt == request.time
-            && (!('lastFortuneWheelAt' in existing()) || request.time >= existing().lastFortuneWheelAt + duration.value(24, 'h'))
-            && incoming().lastFortuneWheelReward >= 25
-            && incoming().lastFortuneWheelReward <= 5000
-            && incoming().balance <= existing().balance + incoming().lastFortuneWheelReward
-            && incoming().bonusBalance <= existing().bonusBalance + incoming().lastFortuneWheelReward
-          ))
+          && (!incoming().diff(existing()).affectedKeys().hasAny(['referredBy']) || !incoming().diff(existing()).affectedKeys().hasAny(['balance']))
         )
       );
       allow delete: if isValidId(uid) && isAdmin();
@@ -421,8 +399,7 @@ service cloud.firestore {
             && (
               (incoming().type == 'deposit' && incoming().status == 'pending') ||
               (incoming().type == 'withdrawal' && incoming().status == 'pending' && incoming().amount <= 100000) ||
-              (incoming().type in ['vault_in', 'vault_out', 'daily_bonus', 'referral_bonus'] && incoming().status == 'completed') ||
-              (incoming().type == 'fortune_wheel' && incoming().status == 'completed' && incoming().amount >= 25 && incoming().amount <= 5000)
+              (incoming().type in ['vault_in', 'vault_out'] && incoming().status == 'completed')
             )
           )
         );
@@ -501,25 +478,12 @@ service cloud.firestore {
         && incoming().referralId == referralId
         && incoming().referredUid == request.auth.uid
         && incoming().referrerUid != request.auth.uid
+        && incoming().bonusAmount == 0
         && incoming().claimed == false
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && exists(/databases/$(database)/documents/referral_codes/$(incoming().referrerCode));
-      allow update: if isValidId(referralId) && isValidReferral(incoming()) && (
-        isAdmin() || (
-          isVerifiedSignedIn()
-          && existing().referrerUid == request.auth.uid
-          && existing().claimed == false
-          && incoming().claimed == true
-          && incoming().referralId == existing().referralId
-          && incoming().referrerUid == existing().referrerUid
-          && incoming().referredUid == existing().referredUid
-          && incoming().bonusAmount == existing().bonusAmount
-          && incoming().createdAt == existing().createdAt
-          && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['claimed', 'updatedAt'])
-        )
-      );
+      allow update: if isValidId(referralId) && isValidReferral(incoming()) && isAdmin();
       allow delete: if isValidId(referralId) && isAdmin();
     }
 

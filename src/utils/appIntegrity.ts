@@ -1,0 +1,73 @@
+const AUTHORIZED_EXACT_HOSTS = new Set([
+  'worldwin447.com',
+  'www.worldwin447.com',
+  'worldwin447.pk',
+  'www.worldwin447.pk',
+  'worldwin447.vercel.app',
+  'www.worldwin447.vercel.app',
+  'localhost',
+  '127.0.0.1',
+]);
+
+const AUTHORIZED_SUFFIXES = [
+  '.vercel.app',
+  '.ai.studio',
+  '.run.app',
+  '.web.app',
+  '.firebaseapp.com',
+];
+
+export function isAuthorizedRuntimeHost(): boolean {
+  if (typeof window === 'undefined') return true;
+  const host = window.location.hostname.toLowerCase();
+  if (!host) return false;
+  if (AUTHORIZED_EXACT_HOSTS.has(host)) return true;
+  return AUTHORIZED_SUFFIXES.some((suffix) => host.endsWith(suffix));
+}
+
+export function installAntiCloneGuards(): () => void {
+  if (typeof window === 'undefined' || import.meta.env.DEV) {
+    return () => {};
+  }
+
+  const isEditableTarget = (target: EventTarget | null): boolean => {
+    if (!(target instanceof HTMLElement)) return false;
+    const tag = target.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || target.isContentEditable;
+  };
+
+  const handleContextMenu = (e: MouseEvent) => {
+    if (!isEditableTarget(e.target)) {
+      e.preventDefault();
+    }
+  };
+
+  const handleKeyDown = (e: KeyboardEvent) => {
+    const key = e.key.toUpperCase();
+    const ctrlOrMeta = e.ctrlKey || e.metaKey;
+    if (
+      key === 'F12' ||
+      (ctrlOrMeta && e.shiftKey && (key === 'I' || key === 'J' || key === 'C')) ||
+      (ctrlOrMeta && (key === 'U' || key === 'S'))
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  };
+
+  const handleDragStart = (e: DragEvent) => {
+    if (!isEditableTarget(e.target)) {
+      e.preventDefault();
+    }
+  };
+
+  window.addEventListener('contextmenu', handleContextMenu);
+  window.addEventListener('keydown', handleKeyDown);
+  window.addEventListener('dragstart', handleDragStart);
+
+  return () => {
+    window.removeEventListener('contextmenu', handleContextMenu);
+    window.removeEventListener('keydown', handleKeyDown);
+    window.removeEventListener('dragstart', handleDragStart);
+  };
+}

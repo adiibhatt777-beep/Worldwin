@@ -36,10 +36,10 @@ export const GameLivePanel: React.FC<GameLivePanelProps> = ({
   const recentGameRounds = myRounds.filter((r) => r.gameId === gameId).slice(0, 6);
 
   return (
-    <div className="rounded-2xl border border-amber-500/30 bg-gradient-to-b from-[#200A09]/95 to-[#120505]/98 p-4 shadow-xl space-y-3.5">
+    <div className="rounded-2xl border border-[#E5C16C]/25 bg-gradient-to-b from-[#0D231B]/95 to-[#06130E]/98 p-4 shadow-xl space-y-3.5">
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         {/* 1. Live Result */}
-        <div className="rounded-xl border border-amber-500/25 bg-black/45 p-3 space-y-1">
+        <div className="rounded-xl border border-[#E5C16C]/20 bg-[#05100C]/70 p-3 space-y-1">
           <div className="flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wider text-amber-300/85">
             <span className="flex items-center gap-1.5">
               <Activity className="w-3.5 h-3.5 text-amber-400" />

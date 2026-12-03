@@ -1,18 +1,15 @@
 import React, { useState } from 'react';
-import { Check, Copy, Gift, Share2, Users } from 'lucide-react';
+import { Check, Copy, Share2, Users } from 'lucide-react';
 import { useCasino } from '../../context/CasinoContext';
 import { useTranslator } from '../../i18n/translations';
 import { getShareInviteUrl } from '../../utils/appUrls';
-import { formatChips } from '../../utils/crypto';
 import { ModalShell } from './ModalShell';
 
 export const ReferEarnModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const {
     profile,
-    settings,
     myReferrals,
     applyReferralCode,
-    claimReferralReward,
     isGuestMode,
     loginWithGoogle,
     language,
@@ -36,8 +33,8 @@ export const ReferEarnModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
     if (navigator.share) {
       try {
         await navigator.share({
-          title: 'WORLDWIN — Dragon vs Tiger & Andar Bahar',
-          text: `Join me on WORLDWIN! Use my code ${profile?.referralCode || ''} for +100 Bonus Chips.`,
+          title: 'WORLDWIN — Real-Money Gaming',
+          text: `Join me on WORLDWIN! Use my invite code ${profile?.referralCode || ''} when signing up.`,
           url: shareUrl,
         });
       } catch {
@@ -63,18 +60,14 @@ export const ReferEarnModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-3 gap-3">
-            <div className="rounded-xl border border-amber-500/25 bg-black/40 p-3 text-center">
-              <div className="text-xs text-amber-200/70">Reward / Invite</div>
-              <div className="font-mono-num text-lg font-bold text-amber-300">+{formatChips(settings.referralBonusAmount)}</div>
-            </div>
+          <div className="grid grid-cols-2 gap-3">
             <div className="rounded-xl border border-amber-500/25 bg-black/40 p-3 text-center">
               <div className="text-xs text-amber-200/70">Invited Friends</div>
               <div className="font-mono-num text-lg font-bold text-amber-100">{myReferrals.length}</div>
             </div>
             <div className="rounded-xl border border-amber-500/25 bg-black/40 p-3 text-center">
-              <div className="text-xs text-amber-200/70">Total Earned</div>
-              <div className="font-mono-num text-lg font-bold text-emerald-400">{formatChips(profile?.referralEarnings || 0)}</div>
+              <div className="text-xs text-amber-200/70">Wallet Mode</div>
+              <div className="font-mono-num text-lg font-bold text-emerald-400">1:1 Real Coins</div>
             </div>
           </div>
 
@@ -114,12 +107,12 @@ export const ReferEarnModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
               }}
               className="rounded-xl border border-amber-500/25 bg-black/35 p-4 space-y-2.5"
             >
-              <label className="block text-xs font-semibold text-amber-200">Have a Friend&apos;s Referral Code? (+100 Chips)</label>
+              <label className="block text-xs font-semibold text-amber-200">Have a Friend&apos;s Invite Code?</label>
               <div className="flex gap-2">
                 <input
                   type="text"
                   maxLength={24}
-                  placeholder="Enter code (e.g. TAJ123456)"
+                  placeholder="Enter invite code (e.g. WW123456)"
                   value={friendCode}
                   onChange={(e) => setFriendCode(e.target.value)}
                   className="w-full rounded-xl border border-amber-500/35 bg-black/50 px-3 py-2 text-sm font-mono-num text-amber-100"
@@ -134,32 +127,20 @@ export const ReferEarnModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
             </form>
           )}
 
-          {/* Referred Friends & Claimable Rewards */}
+          {/* Referred Friends */}
           <div className="space-y-2">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
-              <Gift className="w-4 h-4" />
+              <Users className="w-4 h-4" />
               <span>Invited Players</span>
             </div>
             {myReferrals.length === 0 ? (
-              <p className="text-xs text-amber-200/55">Share your link on WhatsApp or Telegram to start earning commissions!</p>
+              <p className="text-xs text-amber-200/55">Share your invite link on WhatsApp or Telegram to invite friends to WORLDWIN.</p>
             ) : (
               <div className="space-y-2">
                 {myReferrals.map((r) => (
                   <div key={r.referralId} className="flex items-center justify-between rounded-xl bg-black/35 border border-amber-500/20 px-3.5 py-2.5 text-xs">
-                    <div>
-                      <div className="font-bold text-amber-100">{r.referredName}</div>
-                      <div className="text-amber-200/60 font-mono-num">Reward: +{formatChips(r.bonusAmount)}</div>
-                    </div>
-                    {r.claimed ? (
-                      <span className="text-emerald-400 font-bold uppercase">Claimed</span>
-                    ) : (
-                      <button
-                        onClick={() => claimReferralReward(r)}
-                        className="px-3.5 py-1.5 rounded-lg bg-amber-500 text-stone-950 font-bold cursor-pointer hover:brightness-110"
-                      >
-                        Claim +{formatChips(r.bonusAmount)}
-                      </button>
-                    )}
+                    <div className="font-bold text-amber-100">{r.referredName}</div>
+                    <span className="text-emerald-400 font-bold uppercase text-[11px]">Verified Member</span>
                   </div>
                 ))}
               </div>

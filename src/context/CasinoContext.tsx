@@ -9,6 +9,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -19,11 +20,7 @@ import {
 import { auth, db, handleFirestoreError, OperationType, ROOT_ADMIN_EMAIL, signInWithGoogle, signOutUser } from '../firebase';
 import {
   CasinoSettings,
-  DAILY_CHECKIN_INTERVAL_MS,
   FIELD_LIMITS,
-  FORTUNE_WHEEL_INTERVAL_MS,
-  FORTUNE_WHEEL_SEGMENTS,
-  FortuneWheelSegment,
   GameId,
   GameMeta,
   GameRound,
@@ -32,7 +29,6 @@ import {
   MAX_DAILY_WITHDRAWAL,
   NoticeMessage,
   PaymentGateway,
-  pickFortuneWheelSegment,
   ReferralRecord,
   SupportTicket,
   UserProfile,
@@ -151,12 +147,12 @@ export const CASINO_GAMES: GameMeta[] = [
 const DEFAULT_SETTINGS: CasinoSettings = {
   settingId: 'global',
   houseEdgePercent: 3.5,
-  referralBonusAmount: 250,
-  dailyBonusBase: 150,
+  referralBonusAmount: 0,
+  dailyBonusBase: 0,
   minWithdrawal: 200,
   maintenanceMode: false,
   disabledGames: '',
-  marqueeText: 'Welcome to WORLDWIN — Instant Aviator, Dragon vs Tiger, Andar Bahar & Live Rewards!',
+  marqueeText: 'Welcome to WORLDWIN — Real-Money Coin Wallet (1:1) · Instant Aviator, Dragon vs Tiger & Live Payouts!',
 };
 
 const DEFAULT_GATEWAYS: PaymentGateway[] = [
@@ -166,10 +162,10 @@ const DEFAULT_GATEWAYS: PaymentGateway[] = [
     channel: 'easypaisa',
     accountTitle: 'WORLDWIN Merchant',
     accountNumber: '0345-0000000',
-    instructions: 'Send exact amount to Easypaisa account and paste Transaction ID (TID).',
+    instructions: 'Send exact real-money amount to Easypaisa account and submit Transaction ID (TID) to receive 1:1 Coins.',
     minAmount: 100,
     maxAmount: 100000,
-    bonusPercent: 5,
+    bonusPercent: 0,
     supportsDeposit: true,
     supportsWithdrawal: true,
     enabled: true,
@@ -180,10 +176,10 @@ const DEFAULT_GATEWAYS: PaymentGateway[] = [
     channel: 'jazzcash',
     accountTitle: 'WORLDWIN Merchant',
     accountNumber: '0300-0000000',
-    instructions: 'Transfer via JazzCash App and enter TID reference.',
+    instructions: 'Transfer via JazzCash App and enter TID reference to convert 1:1 into Coins.',
     minAmount: 100,
     maxAmount: 100000,
-    bonusPercent: 5,
+    bonusPercent: 0,
     supportsDeposit: true,
     supportsWithdrawal: true,
     enabled: true,
@@ -194,10 +190,10 @@ const DEFAULT_GATEWAYS: PaymentGateway[] = [
     channel: 'upi',
     accountTitle: 'WORLDWIN UPI',
     accountNumber: 'worldwin@upi',
-    instructions: 'Pay via any UPI app and submit 12-digit UTR number.',
+    instructions: 'Pay via any UPI app and submit 12-digit UTR number for 1:1 Coin credit.',
     minAmount: 100,
     maxAmount: 200000,
-    bonusPercent: 3,
+    bonusPercent: 0,
     supportsDeposit: true,
     supportsWithdrawal: true,
     enabled: true,
@@ -208,10 +204,10 @@ const DEFAULT_GATEWAYS: PaymentGateway[] = [
     channel: 'bank',
     accountTitle: 'WORLDWIN Holdings',
     accountNumber: 'IBAN-PK00WWN0000123456789',
-    instructions: 'Transfer via IBFT / NEFT / IMPS and enter bank reference.',
+    instructions: 'Transfer via IBFT / NEFT / IMPS and enter bank reference for 1:1 Coin credit.',
     minAmount: 500,
     maxAmount: 500000,
-    bonusPercent: 8,
+    bonusPercent: 0,
     supportsDeposit: true,
     supportsWithdrawal: true,
     enabled: true,
@@ -222,10 +218,10 @@ const DEFAULT_GATEWAYS: PaymentGateway[] = [
     channel: 'card',
     accountTitle: 'WORLDWIN Card Gateway',
     accountNumber: 'MERCHANT-WW-8841',
-    instructions: 'Enter Card Checkout authorization code or demo reference.',
+    instructions: 'Complete card transfer and submit your bank authorization reference.',
     minAmount: 200,
     maxAmount: 250000,
-    bonusPercent: 4,
+    bonusPercent: 0,
     supportsDeposit: true,
     supportsWithdrawal: false,
     enabled: true,
@@ -240,7 +236,7 @@ const DEFAULT_GATEWAYS: PaymentGateway[] = [
     instructions: 'Scan this QR code from any Bank App, Raast, Easypaisa, JazzCash, or Wallet and submit your Transaction Ref / TID.',
     minAmount: 100,
     maxAmount: 200000,
-    bonusPercent: 5,
+    bonusPercent: 0,
     supportsDeposit: true,
     supportsWithdrawal: false,
     enabled: true,
@@ -266,12 +262,6 @@ interface ToastMessage {
   tone: 'gold' | 'green' | 'red';
 }
 
-export interface DailyCheckInReward {
-  amount: number;
-  streak: number;
-  claimedAt: number;
-}
-
 interface CasinoContextValue {
   authReady: boolean;
   firebaseUser: User | null;
@@ -279,7 +269,6 @@ interface CasinoContextValue {
   isRootAdmin: boolean;
   isAdmin: boolean;
   isGuestMode: boolean;
-  guestBalance: number;
   activeBalance: number;
   language: LanguageCode;
   setLanguage: (lang: LanguageCode) => void;
@@ -302,19 +291,6 @@ interface CasinoContextValue {
   myTransactions: WalletTransaction[];
   withdrawnToday: number;
   remainingDailyWithdrawal: number;
-  dailyCheckInEligible: boolean;
-  dailyCheckInUnlockAtMs: number;
-  dailyCheckInRemainingMs: number;
-  dailyCheckInStreak: number;
-  lastCheckInReward: DailyCheckInReward | null;
-  dismissCheckInReward: () => void;
-  fortuneWheelEligible: boolean;
-  fortuneWheelUnlockAtMs: number;
-  fortuneWheelRemainingMs: number;
-  fortuneWheelLastReward: number;
-  beginFortuneWheelSpin: () => FortuneWheelSegment | null;
-  commitFortuneWheelSpin: (segment: FortuneWheelSegment) => Promise<boolean>;
-  cancelFortuneWheelSpin: () => void;
   myTickets: SupportTicket[];
   myReferrals: ReferralRecord[];
   myRounds: GameRound[];
@@ -331,7 +307,6 @@ interface CasinoContextValue {
     outcome: 'win' | 'loss' | 'tie';
     summary: string;
   }) => Promise<boolean>;
-  claimDailyBonus: (isAuto?: boolean) => Promise<void>;
   transferVault: (direction: 'in' | 'out', amount: number, pin?: string) => Promise<boolean>;
   setSecurityPin: (pin: string) => Promise<boolean>;
   requestDeposit: (gateway: PaymentGateway, amount: number, referenceCode: string) => Promise<boolean>;
@@ -394,7 +369,6 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [isAdminDoc, setIsAdminDoc] = useState(false);
 
-  const [guestBalance, setGuestBalance] = useState<number>(2500);
   const [language, setLanguageState] = useState<LanguageCode>('en');
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
     if (typeof window === 'undefined') return true;
@@ -475,40 +449,6 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const knownNoticeIds = useRef<Set<string>>(new Set());
   const seededRef = useRef(false);
 
-  // 24-Hour Daily Check-In Bonus state & guards (targeted boundary timeout — zero 1Hz full-app re-renders)
-  const [checkInClockMs, setCheckInClockMs] = useState<number>(() => Date.now());
-  const [guestLastCheckInAt, setGuestLastCheckInAt] = useState<number>(() => {
-    if (typeof window === 'undefined') return 0;
-    const saved = Number(window.localStorage.getItem('taj_guest_last_checkin_at'));
-    return Number.isFinite(saved) && saved > 0 ? saved : 0;
-  });
-  const [guestCheckInStreak, setGuestCheckInStreak] = useState<number>(() => {
-    if (typeof window === 'undefined') return 0;
-    const saved = Number(window.localStorage.getItem('taj_guest_checkin_streak'));
-    return Number.isFinite(saved) && saved >= 0 ? Math.round(saved) : 0;
-  });
-  const [lastCheckInReward, setLastCheckInReward] = useState<DailyCheckInReward | null>(null);
-  const checkInInFlightRef = useRef(false);
-  const autoCheckedInSessionRef = useRef<string | null>(null);
-
-  // 24-Hour Daily Fortune Wheel state & guards (targeted boundary timeout — zero 1Hz full-app re-renders)
-  const [fortuneWheelClockMs, setFortuneWheelClockMs] = useState<number>(() => Date.now());
-  const [guestLastFortuneWheelAt, setGuestLastFortuneWheelAt] = useState<number>(() => {
-    if (typeof window === 'undefined') return 0;
-    const saved = Number(window.localStorage.getItem('taj_guest_fortune_wheel_at'));
-    return Number.isFinite(saved) && saved > 0 ? saved : 0;
-  });
-  const [guestLastFortuneWheelReward, setGuestLastFortuneWheelReward] = useState<number>(() => {
-    if (typeof window === 'undefined') return 0;
-    const saved = Number(window.localStorage.getItem('taj_guest_fortune_wheel_reward'));
-    return Number.isFinite(saved) && saved >= 0 ? Math.round(saved) : 0;
-  });
-  const fortuneSpinInFlightRef = useRef(false);
-
-  const dismissCheckInReward = useCallback(() => {
-    setLastCheckInReward(null);
-  }, []);
-
   const notifyToast = useCallback((text: string, tone: 'gold' | 'green' | 'red' = 'gold') => {
     const id = makeSafeId('toast');
     setToasts((prev) => [...prev.slice(-3), { id, text, tone }]);
@@ -527,7 +467,7 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return isRootAdmin || isAdminDoc || profile?.role === 'admin';
   }, [firebaseUser, isRootAdmin, isAdminDoc, profile]);
 
-  const activeBalance = profile ? profile.balance : guestBalance;
+  const activeBalance = profile ? profile.balance : 0;
   const isGuestMode = !firebaseUser;
 
   // Capture referral code from URL (?ref=...)
@@ -568,9 +508,6 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setMyTransactions([]);
         setMyTickets([]);
         setMyReferrals([]);
-        setLastCheckInReward(null);
-        autoCheckedInSessionRef.current = null;
-        fortuneSpinInFlightRef.current = false;
         setMyRounds([]);
       }
     });
@@ -621,11 +558,11 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             avatarUrl: (firebaseUser.photoURL || '/src/assets/images/casino_avatar_vip_1795894786405.jpg').slice(0, 300),
             role: 'player',
             vipLevel: 1,
-            balance: 10,
+            balance: 0,
             bonusBalance: 0,
             vaultBalance: 0,
-            todayBonus: 150,
-            tomorrowBonus: 200,
+            todayBonus: 0,
+            tomorrowBonus: 0,
             totalWagered: 0,
             totalWon: 0,
             biggestWin: 0,
@@ -644,7 +581,7 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             displayName,
             avatarUrl: (firebaseUser.photoURL || '/src/assets/images/casino_avatar_vip_1795894786405.jpg').slice(0, 300),
             vipLevel: 1,
-            balance: 10,
+            balance: 0,
             totalWon: 0,
             biggestWin: 0,
             updatedAt: serverTimestamp(),
@@ -658,7 +595,7 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           });
 
           await batch.commit();
-          notifyToast('Welcome! +10 Bonus Coins credited & Game ID created.', 'green');
+          notifyToast('Game ID created! Deposit from your Wallet in Shop to add Coins & play.', 'green');
         }
 
         // Check admins/{uid}
@@ -710,8 +647,8 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           const nId = 'welcome_royal';
           await setDoc(doc(db, 'notices', nId), {
             noticeId: nId,
-            title: 'Grand Opening Bonus Live',
-            body: 'Claim your daily bonus chips in the top bar and invite friends for instant referral rewards!',
+            title: 'Real-Money Coin Wallet Live',
+            body: 'Send payment from your wallet to our listed receiving accounts or QR to receive Coins 1:1 and play real-money tables.',
             category: 'promo',
             active: true,
             createdAt: serverTimestamp(),
@@ -874,23 +811,22 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           referrerCode: pendingRefCode,
           referredUid: profile.uid,
           referredName: profile.displayName,
-          bonusAmount: settings.referralBonusAmount || 250,
+          bonusAmount: 0,
           claimed: false,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
         batch.update(doc(db, 'users', profile.uid), {
           referredBy: pendingRefCode,
-          balance: profile.balance + 100,
           updatedAt: serverTimestamp(),
         });
         await batch.commit();
-        notifyToast('Invite code applied! +100 Welcome Chips credited.', 'green');
+        notifyToast('Invite code linked to your profile.', 'green');
       } catch {
         // Silent if invalid or already applied
       }
     })();
-  }, [profile, pendingRefCode, settings.referralBonusAmount, notifyToast]);
+  }, [profile, pendingRefCode, notifyToast]);
 
   const setLanguage = useCallback(
     async (lang: LanguageCode) => {
@@ -1079,7 +1015,7 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           setAwaitingEmailVerification(false);
           setFirebaseUser(auth.currentUser);
           if (!silent) {
-            notifyToast('Email verified! Creating your Game ID & +10 Bonus Coins...', 'green');
+            notifyToast('Email verified! Creating your Game ID & Coin Wallet...', 'green');
           }
           return true;
         }
@@ -1125,12 +1061,8 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (betAmount <= 0) return false;
 
       if (!firebaseUser || !profile) {
-        if (guestBalance < betAmount) {
-          notifyToast('Insufficient practice chips! Refresh or Sign In for cloud chips.', 'red');
-          return false;
-        }
-        setGuestBalance((prev) => Math.max(0, Number((prev - betAmount + payoutAmount).toFixed(2))));
-        return true;
+        notifyToast('Please sign in and deposit from your Wallet to play.', 'red');
+        return false;
       }
 
       if (profile.isBanned) {
@@ -1138,7 +1070,7 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return false;
       }
       if (profile.balance < betAmount) {
-        notifyToast('Insufficient balance. Top up in Shop or transfer from Vault.', 'red');
+        notifyToast('Insufficient Coin balance. Deposit from your Wallet in Shop to play.', 'red');
         return false;
       }
 
@@ -1196,292 +1128,6 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, `game_rounds/${roundId}`);
         return false;
-      }
-    },
-    [firebaseUser, profile, guestBalance, notifyToast]
-  );
-
-  // Compute 24-hour check-in eligibility, countdown, and streak
-  const lastDailyCheckInMs = useMemo(() => {
-    if (firebaseUser && profile) {
-      const tsMs = toMillis(profile.lastDailyCheckInAt);
-      if (tsMs > 0) return tsMs;
-      if (profile.lastDailyClaimDate) {
-        const todayKey = new Date(checkInClockMs).toISOString().slice(0, 10);
-        if (profile.lastDailyClaimDate === todayKey) {
-          const parsed = Date.parse(`${profile.lastDailyClaimDate}T00:00:00.000Z`);
-          return Number.isFinite(parsed) && parsed > 0 ? parsed : checkInClockMs;
-        }
-      }
-      return 0;
-    }
-    return guestLastCheckInAt;
-  }, [firebaseUser, profile, checkInClockMs, guestLastCheckInAt]);
-
-  const dailyCheckInUnlockAtMs = lastDailyCheckInMs > 0 ? lastDailyCheckInMs + DAILY_CHECKIN_INTERVAL_MS : 0;
-
-  const dailyCheckInRemainingMs = useMemo(() => {
-    if (dailyCheckInUnlockAtMs <= 0) return 0;
-    return Math.max(0, dailyCheckInUnlockAtMs - checkInClockMs);
-  }, [dailyCheckInUnlockAtMs, checkInClockMs]);
-
-  const dailyCheckInEligible = dailyCheckInRemainingMs === 0;
-  const dailyCheckInStreak = firebaseUser && profile ? (profile.dailyCheckInStreak || 0) : guestCheckInStreak;
-
-  // Schedule a single timeout right at the 24h unlock boundary (and sync on tab focus) to prevent 1Hz app-wide re-renders
-  useEffect(() => {
-    const syncNow = () => setCheckInClockMs(Date.now());
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        syncNow();
-      }
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-
-    let timer: number | null = null;
-    if (dailyCheckInUnlockAtMs > Date.now()) {
-      const delay = Math.min(dailyCheckInUnlockAtMs - Date.now() + 150, 2147483647);
-      timer = window.setTimeout(syncNow, delay);
-    }
-
-    return () => {
-      if (timer !== null) window.clearTimeout(timer);
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
-  }, [dailyCheckInUnlockAtMs]);
-
-  const claimDailyBonus = useCallback(
-    async (isAuto = false) => {
-      if (checkInInFlightRef.current) return;
-
-      const nowMs = Date.now();
-      const todayKey = new Date(nowMs).toISOString().slice(0, 10);
-
-      if (!dailyCheckInEligible) {
-        if (!isAuto) {
-          const totalSec = Math.ceil(dailyCheckInRemainingMs / 1000);
-          const hrs = Math.floor(totalSec / 3600);
-          const mins = Math.floor((totalSec % 3600) / 60);
-          notifyToast(`Daily check-in already claimed! Next reward in ${hrs}h ${mins}m.`, 'gold');
-        }
-        return;
-      }
-
-      const elapsedSinceLast = lastDailyCheckInMs > 0 ? nowMs - lastDailyCheckInMs : Infinity;
-      const prevStreak = firebaseUser && profile ? (profile.dailyCheckInStreak || 0) : guestCheckInStreak;
-      const nextStreak =
-        lastDailyCheckInMs > 0 && elapsedSinceLast <= 2 * DAILY_CHECKIN_INTERVAL_MS
-          ? Math.min(3650, Math.max(1, prevStreak) + 1)
-          : 1;
-
-      const streakBonus = Math.min(Math.max(0, nextStreak - 1), 6) * 25;
-      const vipLevel = profile?.vipLevel || 1;
-      const baseAmt = Number.isFinite(settings.dailyBonusBase) ? settings.dailyBonusBase : 150;
-      const bonusAmt = Math.max(10, baseAmt + (vipLevel - 1) * 50 + streakBonus);
-      const nextDayStreakBonus = Math.min(nextStreak, 6) * 25;
-      const nextDayBonus = Math.max(10, baseAmt + (vipLevel - 1) * 50 + nextDayStreakBonus);
-
-      if (!firebaseUser || !profile) {
-        setGuestBalance((b) => b + bonusAmt);
-        setGuestLastCheckInAt(nowMs);
-        setGuestCheckInStreak(nextStreak);
-        if (typeof window !== 'undefined') {
-          window.localStorage.setItem('taj_guest_last_checkin_at', String(nowMs));
-          window.localStorage.setItem('taj_guest_checkin_streak', String(nextStreak));
-        }
-        setLastCheckInReward({ amount: bonusAmt, streak: nextStreak, claimedAt: nowMs });
-        casinoSound.playWin();
-        notifyToast(`+${bonusAmt} Coins · 24h Check-In Bonus (Day ${nextStreak} Streak)!`, 'green');
-        return;
-      }
-
-      if (profile.isBanned) return;
-
-      checkInInFlightRef.current = true;
-      const txId = makeSafeId('bonus');
-      try {
-        const batch = writeBatch(db);
-        batch.update(doc(db, 'users', profile.uid), {
-          balance: profile.balance + bonusAmt,
-          bonusBalance: profile.bonusBalance + bonusAmt,
-          todayBonus: bonusAmt,
-          tomorrowBonus: nextDayBonus,
-          lastDailyClaimDate: todayKey,
-          lastDailyCheckInAt: serverTimestamp(),
-          dailyCheckInStreak: nextStreak,
-          updatedAt: serverTimestamp(),
-        });
-        batch.set(doc(db, 'transactions', txId), {
-          txId,
-          uid: profile.uid,
-          displayName: profile.displayName,
-          type: 'daily_bonus',
-          amount: bonusAmt,
-          status: 'completed',
-          adminNote: `24h Check-In Bonus · Day ${nextStreak} Streak (VIP${profile.vipLevel})`,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        await batch.commit();
-        setCheckInClockMs(Date.now());
-        setLastCheckInReward({ amount: bonusAmt, streak: nextStreak, claimedAt: Date.now() });
-        casinoSound.playWin();
-        notifyToast(`+${bonusAmt} Free Coins · 24h Check-In Bonus (Day ${nextStreak} Streak)!`, 'green');
-      } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `transactions/${txId}`, isAuto);
-      } finally {
-        checkInInFlightRef.current = false;
-      }
-    },
-    [
-      dailyCheckInEligible,
-      dailyCheckInRemainingMs,
-      lastDailyCheckInMs,
-      firebaseUser,
-      profile,
-      guestCheckInStreak,
-      settings.dailyBonusBase,
-      notifyToast,
-    ]
-  );
-
-  // Automatically reward user with 24-hour Daily Check-In Bonus upon opening the app
-  useEffect(() => {
-    if (!authReady || !firebaseUser || !profile || profile.isBanned) return;
-    if (!dailyCheckInEligible) return;
-
-    const cycleKey = `${profile.uid}:${Math.floor(lastDailyCheckInMs / 1000)}`;
-    if (autoCheckedInSessionRef.current === cycleKey) return;
-    autoCheckedInSessionRef.current = cycleKey;
-
-    void claimDailyBonus(true);
-  }, [authReady, firebaseUser, profile, dailyCheckInEligible, lastDailyCheckInMs, claimDailyBonus]);
-
-  // Compute 24-hour Daily Fortune Wheel eligibility & countdown
-  const lastFortuneWheelMs = useMemo(() => {
-    if (firebaseUser && profile) {
-      return toMillis(profile.lastFortuneWheelAt);
-    }
-    return guestLastFortuneWheelAt;
-  }, [firebaseUser, profile, guestLastFortuneWheelAt]);
-
-  const fortuneWheelUnlockAtMs = lastFortuneWheelMs > 0 ? lastFortuneWheelMs + FORTUNE_WHEEL_INTERVAL_MS : 0;
-
-  const fortuneWheelRemainingMs = useMemo(() => {
-    if (fortuneWheelUnlockAtMs <= 0) return 0;
-    return Math.max(0, fortuneWheelUnlockAtMs - fortuneWheelClockMs);
-  }, [fortuneWheelUnlockAtMs, fortuneWheelClockMs]);
-
-  const fortuneWheelEligible = fortuneWheelRemainingMs === 0;
-  const fortuneWheelLastReward =
-    firebaseUser && profile ? (profile.lastFortuneWheelReward || 0) : guestLastFortuneWheelReward;
-
-  // Schedule a single timeout right at the 24h Fortune Wheel unlock boundary + tab focus sync
-  useEffect(() => {
-    const syncNow = () => setFortuneWheelClockMs(Date.now());
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        syncNow();
-      }
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-
-    let timer: number | null = null;
-    if (fortuneWheelUnlockAtMs > Date.now()) {
-      const delay = Math.min(fortuneWheelUnlockAtMs - Date.now() + 150, 2147483647);
-      timer = window.setTimeout(syncNow, delay);
-    }
-
-    return () => {
-      if (timer !== null) window.clearTimeout(timer);
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
-  }, [fortuneWheelUnlockAtMs]);
-
-  const beginFortuneWheelSpin = useCallback((): FortuneWheelSegment | null => {
-    if (fortuneSpinInFlightRef.current) return null;
-    if (profile?.isBanned) {
-      notifyToast('Your account is suspended. Contact Support.', 'red');
-      return null;
-    }
-    if (!fortuneWheelEligible) {
-      const totalSec = Math.ceil(fortuneWheelRemainingMs / 1000);
-      const hrs = Math.floor(totalSec / 3600);
-      const mins = Math.floor((totalSec % 3600) / 60);
-      notifyToast(`Fortune Wheel already spun! Next spin in ${hrs}h ${mins}m.`, 'gold');
-      return null;
-    }
-    fortuneSpinInFlightRef.current = true;
-    return pickFortuneWheelSegment();
-  }, [fortuneWheelEligible, fortuneWheelRemainingMs, profile?.isBanned, notifyToast]);
-
-  const cancelFortuneWheelSpin = useCallback(() => {
-    fortuneSpinInFlightRef.current = false;
-  }, []);
-
-  const commitFortuneWheelSpin = useCallback(
-    async (segment: FortuneWheelSegment): Promise<boolean> => {
-      const canonical = FORTUNE_WHEEL_SEGMENTS.find((s) => s.index === segment.index && s.amount === segment.amount);
-      if (!canonical) {
-        fortuneSpinInFlightRef.current = false;
-        return false;
-      }
-
-      const nowMs = Date.now();
-      if (!firebaseUser || !profile) {
-        try {
-          setGuestBalance((b) => Number((b + canonical.amount).toFixed(2)));
-          setGuestLastFortuneWheelAt(nowMs);
-          setGuestLastFortuneWheelReward(canonical.amount);
-          setFortuneWheelClockMs(nowMs);
-          if (typeof window !== 'undefined') {
-            window.localStorage.setItem('taj_guest_fortune_wheel_at', String(nowMs));
-            window.localStorage.setItem('taj_guest_fortune_wheel_reward', String(canonical.amount));
-          }
-          casinoSound.playWin();
-          notifyToast(`+${canonical.amount.toLocaleString()} Free Coins · Daily Fortune Wheel!`, 'green');
-          return true;
-        } finally {
-          fortuneSpinInFlightRef.current = false;
-        }
-      }
-
-      if (profile.isBanned) {
-        fortuneSpinInFlightRef.current = false;
-        return false;
-      }
-
-      const txId = makeSafeId('wheel');
-      try {
-        const batch = writeBatch(db);
-        batch.update(doc(db, 'users', profile.uid), {
-          balance: Number((profile.balance + canonical.amount).toFixed(2)),
-          bonusBalance: Number((profile.bonusBalance + canonical.amount).toFixed(2)),
-          lastFortuneWheelAt: serverTimestamp(),
-          lastFortuneWheelReward: canonical.amount,
-          updatedAt: serverTimestamp(),
-        });
-        batch.set(doc(db, 'transactions', txId), {
-          txId,
-          uid: profile.uid,
-          displayName: profile.displayName,
-          type: 'fortune_wheel',
-          amount: canonical.amount,
-          status: 'completed',
-          adminNote: `Daily Fortune Wheel Bonus (+${canonical.amount} Coins)`,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        await batch.commit();
-        setFortuneWheelClockMs(Date.now());
-        casinoSound.playWin();
-        notifyToast(`+${canonical.amount.toLocaleString()} Free Coins · Daily Fortune Wheel!`, 'green');
-        return true;
-      } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `transactions/${txId}`);
-        return false;
-      } finally {
-        fortuneSpinInFlightRef.current = false;
       }
     },
     [firebaseUser, profile, notifyToast]
@@ -1709,65 +1355,33 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           referrerCode: code,
           referredUid: profile.uid,
           referredName: profile.displayName,
-          bonusAmount: settings.referralBonusAmount || 250,
+          bonusAmount: 0,
           claimed: false,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
         batch.update(doc(db, 'users', profile.uid), {
           referredBy: code,
-          balance: profile.balance + 100,
           updatedAt: serverTimestamp(),
         });
         await batch.commit();
         casinoSound.playWin();
-        notifyToast('Referral code applied! +100 Chips bonus credited.', 'green');
+        notifyToast('Referral code linked to your profile!', 'green');
         return true;
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, `referrals/${profile.uid}`);
         return false;
       }
     },
-    [firebaseUser, profile, settings.referralBonusAmount, notifyToast]
+    [firebaseUser, profile, notifyToast]
   );
 
   const claimReferralReward = useCallback(
-    async (referral: ReferralRecord) => {
-      if (!firebaseUser || !profile || referral.claimed) return false;
-      const txId = makeSafeId('ref');
-      try {
-        const batch = writeBatch(db);
-        batch.update(doc(db, 'referrals', referral.referralId), {
-          claimed: true,
-          updatedAt: serverTimestamp(),
-        });
-        batch.update(doc(db, 'users', profile.uid), {
-          balance: profile.balance + referral.bonusAmount,
-          referralCount: profile.referralCount + 1,
-          referralEarnings: profile.referralEarnings + referral.bonusAmount,
-          updatedAt: serverTimestamp(),
-        });
-        batch.set(doc(db, 'transactions', txId), {
-          txId,
-          uid: profile.uid,
-          displayName: profile.displayName,
-          type: 'referral_bonus',
-          amount: referral.bonusAmount,
-          status: 'completed',
-          adminNote: `Invite reward for ${referral.referredName}`,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        await batch.commit();
-        casinoSound.playWin();
-        notifyToast(`+${referral.bonusAmount} Referral Commission Claimed!`, 'green');
-        return true;
-      } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `referrals/${referral.referralId}`);
-        return false;
-      }
+    async (_referral: ReferralRecord) => {
+      notifyToast('Free referral coins are disabled in Real-Money mode.', 'gold');
+      return false;
     },
-    [firebaseUser, profile, notifyToast]
+    [notifyToast]
   );
 
   const createSupportTicket = useCallback(
@@ -1837,44 +1451,69 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     async (tx: WalletTransaction, action: 'completed' | 'rejected', note?: string) => {
       if (!isAdmin) return false;
       try {
-        const userSnap = await getDoc(doc(db, 'users', tx.uid));
-        const targetUser = userSnap.exists() ? (userSnap.data() as UserProfile) : null;
-        const batch = writeBatch(db);
+        await runTransaction(db, async (trx) => {
+          const txRef = doc(db, 'transactions', tx.txId);
+          const userRef = doc(db, 'users', tx.uid);
+          const lbRef = doc(db, 'leaderboard', tx.uid);
 
-        batch.update(doc(db, 'transactions', tx.txId), {
-          status: action,
-          adminNote: (note || (action === 'completed' ? 'Approved by Admin' : 'Rejected by Admin')).slice(0, 200),
-          updatedAt: serverTimestamp(),
+          const txSnap = await trx.get(txRef);
+          if (!txSnap.exists()) {
+            throw new Error('Transaction record not found.');
+          }
+          const latestTx = txSnap.data() as WalletTransaction;
+          if (latestTx.status !== 'pending') {
+            throw new Error(`Transaction already ${latestTx.status}.`);
+          }
+
+          const userSnap = await trx.get(userRef);
+          const lbSnap = await trx.get(lbRef);
+          const targetUser = userSnap.exists() ? (userSnap.data() as UserProfile) : null;
+
+          trx.update(txRef, {
+            status: action,
+            adminNote: (note || (action === 'completed' ? 'Approved by Admin (1:1 Coins)' : 'Rejected by Admin')).slice(0, 200),
+            updatedAt: serverTimestamp(),
+          });
+
+          if (targetUser) {
+            let nextBalance: number | null = null;
+            if (latestTx.type === 'deposit' && action === 'completed') {
+              // Exact 1:1 real-money deposit converted to playable Coins
+              nextBalance = Number((targetUser.balance + latestTx.amount).toFixed(2));
+            } else if (latestTx.type === 'withdrawal' && action === 'rejected') {
+              // Refund held real-money Coins
+              nextBalance = Number((targetUser.balance + latestTx.amount).toFixed(2));
+            }
+
+            if (nextBalance !== null) {
+              trx.update(userRef, {
+                balance: nextBalance,
+                updatedAt: serverTimestamp(),
+              });
+              if (lbSnap.exists()) {
+                trx.update(lbRef, {
+                  balance: nextBalance,
+                  updatedAt: serverTimestamp(),
+                });
+              }
+            }
+          }
         });
 
-        if (targetUser) {
-          if (tx.type === 'deposit' && action === 'completed') {
-            const gw = gateways.find((g) => g.gatewayId === tx.gatewayId);
-            const bonus = gw ? Number(((tx.amount * gw.bonusPercent) / 100).toFixed(2)) : 0;
-            batch.update(doc(db, 'users', tx.uid), {
-              balance: Number((targetUser.balance + tx.amount + bonus).toFixed(2)),
-              bonusBalance: Number((targetUser.bonusBalance + bonus).toFixed(2)),
-              updatedAt: serverTimestamp(),
-            });
-          } else if (tx.type === 'withdrawal' && action === 'rejected') {
-            // Refund held amount
-            batch.update(doc(db, 'users', tx.uid), {
-              balance: Number((targetUser.balance + tx.amount).toFixed(2)),
-              updatedAt: serverTimestamp(),
-            });
-          }
-        }
-
-        await batch.commit();
         notifyToast(`Transaction ${action}!`, action === 'completed' ? 'green' : 'gold');
         await refreshAdminData();
         return true;
       } catch (err) {
+        if (err instanceof Error && err.message.includes('already')) {
+          notifyToast(err.message, 'gold');
+          await refreshAdminData();
+          return false;
+        }
         handleFirestoreError(err, OperationType.WRITE, `transactions/${tx.txId}`);
         return false;
       }
     },
-    [isAdmin, gateways, notifyToast, refreshAdminData]
+    [isAdmin, notifyToast, refreshAdminData]
   );
 
   const adminUpdateUser = useCallback(
@@ -1890,6 +1529,15 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ...updates,
           updatedAt: serverTimestamp(),
         });
+        if (typeof updates.balance === 'number') {
+          const lbSnap = await getDoc(doc(db, 'leaderboard', targetUid));
+          if (lbSnap.exists()) {
+            batch.update(doc(db, 'leaderboard', targetUid), {
+              balance: updates.balance,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
         if (updates.role === 'admin' && grantAdminEmail) {
           batch.set(doc(db, 'admins', targetUid), {
             uid: targetUid,
@@ -2672,7 +2320,6 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       isRootAdmin,
       isAdmin,
       isGuestMode,
-      guestBalance,
       activeBalance,
       language,
       setLanguage,
@@ -2695,19 +2342,6 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       myTransactions,
       withdrawnToday,
       remainingDailyWithdrawal,
-      dailyCheckInEligible,
-      dailyCheckInUnlockAtMs,
-      dailyCheckInRemainingMs,
-      dailyCheckInStreak,
-      lastCheckInReward,
-      dismissCheckInReward,
-      fortuneWheelEligible,
-      fortuneWheelUnlockAtMs,
-      fortuneWheelRemainingMs,
-      fortuneWheelLastReward,
-      beginFortuneWheelSpin,
-      commitFortuneWheelSpin,
-      cancelFortuneWheelSpin,
       myTickets,
       myReferrals,
       myRounds,
@@ -2718,7 +2352,6 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       loginWithGoogle,
       logout,
       playRoundMutation,
-      claimDailyBonus,
       transferVault,
       setSecurityPin,
       requestDeposit,
@@ -2768,7 +2401,6 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       isRootAdmin,
       isAdmin,
       isGuestMode,
-      guestBalance,
       activeBalance,
       language,
       setLanguage,
@@ -2791,19 +2423,6 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       myTransactions,
       withdrawnToday,
       remainingDailyWithdrawal,
-      dailyCheckInEligible,
-      dailyCheckInUnlockAtMs,
-      dailyCheckInRemainingMs,
-      dailyCheckInStreak,
-      lastCheckInReward,
-      dismissCheckInReward,
-      fortuneWheelEligible,
-      fortuneWheelUnlockAtMs,
-      fortuneWheelRemainingMs,
-      fortuneWheelLastReward,
-      beginFortuneWheelSpin,
-      commitFortuneWheelSpin,
-      cancelFortuneWheelSpin,
       myTickets,
       myReferrals,
       myRounds,
@@ -2814,7 +2433,6 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       loginWithGoogle,
       logout,
       playRoundMutation,
-      claimDailyBonus,
       transferVault,
       setSecurityPin,
       requestDeposit,

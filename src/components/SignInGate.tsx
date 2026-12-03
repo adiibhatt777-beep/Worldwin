@@ -36,7 +36,6 @@ import {
   getApiUrl,
   getFallbackBackendApiUrl,
   getPublicAppUrl,
-  isOfficialPublicHost,
   OFFICIAL_DOMAINS,
 } from '../utils/appUrls';
 import { casinoSound } from '../utils/sound';
@@ -49,7 +48,7 @@ type EmailVerifyMethod = 'otp' | 'firebase_link';
 const OTP_CHALLENGE_STORAGE_KEY = 'worldwin_email_otp_challenge';
 
 const GoogleMark: React.FC = () => (
-  <svg viewBox="0 0 24 24" className="w-6 h-6 shrink-0" aria-hidden="true">
+  <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" aria-hidden="true">
     <path
       fill="#4285F4"
       d="M23.49 12.27c0-.79-.07-1.55-.2-2.27H12v4.51h6.47c-.28 1.5-1.13 2.77-2.41 3.62v3h3.9c2.28-2.1 3.53-5.2 3.53-8.86z"
@@ -195,6 +194,10 @@ export const SignInGate: React.FC = () => {
           if (resp.status !== 502 && resp.status !== 504) {
             return resp;
           }
+          const ct = resp.headers.get('content-type') || '';
+          if (attempt === 1 || ct.includes('application/json')) {
+            return resp;
+          }
         } catch {
           // Retry once on transient mobile network drop or cold start
         }
@@ -253,17 +256,18 @@ export const SignInGate: React.FC = () => {
       const { resp, usedBase } = await postAuthJson('/api/auth/email/send-otp', { email: cleanEmail });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) {
-        if (data?.resendSandboxRestricted || data?.needsEmailConfig || resp.status >= 500 || !data?.error) {
+        const errText = typeof data?.error === 'string' ? data.error : '';
+        if (data?.resendSandboxRestricted || data?.needsEmailConfig || resp.status === 503) {
           setEmailConfigHelp(true);
-          setErrorMsg(
-            data?.error ||
-              (isOfficialPublicHost()
-                ? 'Email sender SMTP is not configured on this Vercel host yet. Add SMTP_HOST, SMTP_USER, and SMTP_PASS in Vercel Environment Variables and redeploy.'
-                : 'Email code server is temporarily busy. Please tap Send Code again.')
-          );
+          setErrorMsg(errText || 'SMTP not configured');
           return;
         }
-        setErrorMsg(data.error);
+        if (resp.status >= 500 || !errText) {
+          setEmailConfigHelp(true);
+          setErrorMsg(errText || 'SMTP not configured');
+          return;
+        }
+        setErrorMsg(errText);
         return;
       }
 
@@ -284,12 +288,8 @@ export const SignInGate: React.FC = () => {
       }
       notifyToast(`Code sent to ${cleanEmail}! Check Gmail & enter it below.`, 'green');
     } catch {
-      setEmailConfigHelp(isOfficialPublicHost());
-      setErrorMsg(
-        isOfficialPublicHost()
-          ? 'Could not reach email code server. Please check your internet connection or Vercel SMTP settings.'
-          : 'Could not reach email code server. Please check your internet connection and tap Send Code again.'
-      );
+      setEmailConfigHelp(true);
+      setErrorMsg('SMTP not configured');
     } finally {
       setSendingCode(false);
     }
@@ -384,7 +384,7 @@ export const SignInGate: React.FC = () => {
       }
 
       casinoSound.playWin();
-      notifyToast('Email verified! Opening your Game Profile & +10 Bonus Coins...', 'green');
+      notifyToast('Email verified! Opening your Real-Money Game Wallet...', 'green');
     } catch (err: unknown) {
       const code =
         typeof err === 'object' && err !== null && 'code' in err ? String((err as { code: string }).code) : '';
@@ -406,25 +406,7 @@ export const SignInGate: React.FC = () => {
   };
 
   // --- Firebase Built-in Email Verification Link Flow (Zero SMTP/Resend needed) ---
-  const handleSendFirebaseEmailVerification = async (e: React.FormEvent) => {
-    e.preventDefault();
-    clearAlerts();
-
-    if (!agreedTerms) {
-      setErrorMsg('Please confirm that you are over 18 years old and agree to the User Agreement.');
-      return;
-    }
-
-    const cleanEmail = emailInput.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail) || cleanEmail.length > 120) {
-      setErrorMsg('Please enter a valid email address.');
-      return;
-    }
-    if (emailPassword.length < 6) {
-      setErrorMsg('Create a password with at least 6 characters for your Game ID.');
-      return;
-    }
-
+  const sendFirebaseVerificationForEmail = async (cleanEmail: string) => {
     setBusy(true);
     casinoSound.playChip();
     const defaultName = cleanEmail.split('@')[0].slice(0, 40);
@@ -524,6 +506,28 @@ export const SignInGate: React.FC = () => {
     }
   };
 
+  const handleSendFirebaseEmailVerification = async (e: React.FormEvent) => {
+    e.preventDefault();
+    clearAlerts();
+
+    if (!agreedTerms) {
+      setErrorMsg('Please confirm that you are over 18 years old and agree to the User Agreement.');
+      return;
+    }
+
+    const cleanEmail = emailInput.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail) || cleanEmail.length > 120) {
+      setErrorMsg('Please enter a valid email address.');
+      return;
+    }
+    if (emailPassword.length < 6) {
+      setErrorMsg('Create a password with at least 6 characters for your Game ID.');
+      return;
+    }
+
+    await sendFirebaseVerificationForEmail(cleanEmail);
+  };
+
   const handleResendFirebaseVerificationEmail = async () => {
     if (!auth.currentUser || resendCooldown > 0) return;
     setBusy(true);
@@ -600,585 +604,95 @@ export const SignInGate: React.FC = () => {
 
   const strengthScore = getPasswordStrength(emailPassword);
   const strengthSegmentColor = (idx: number) => {
-    if (idx >= strengthScore) return 'bg-[#EAE2CF]';
+    if (idx >= strengthScore) return 'bg-[#173A2C]';
     if (strengthScore === 1) return 'bg-red-500';
     if (strengthScore === 2) return 'bg-amber-400';
-    if (strengthScore === 3) return 'bg-[#D8A444]';
-    return 'bg-emerald-500';
+    if (strengthScore === 3) return 'bg-[#E5C16C]';
+    return 'bg-emerald-400';
   };
 
   return (
-    <div className="min-h-screen relative flex items-center justify-center p-3 sm:p-6 lg:p-10 bg-[#FAF8F2] text-[#231B12] overflow-x-hidden">
-      {/* Warm Ivory + Soft Golden Ambient Backdrop */}
+    <div className="min-h-screen relative flex items-center justify-center p-3 sm:p-6 lg:p-10 bg-[#06130F] text-[#F5EFE0] overflow-x-hidden">
+      {/* Deep Emerald-Obsidian Ambient Salon Backdrop */}
       <div
         className="fixed inset-0 pointer-events-none"
         style={{
           background:
-            'radial-gradient(ellipse 85% 50% at 50% 0%, rgba(216,164,68,0.22) 0%, rgba(255,255,255,0.96) 50%, #F5EEDF 100%)',
+            'radial-gradient(ellipse 80% 55% at 50% 0%, rgba(16,185,129,0.16) 0%, rgba(11,32,25,0.92) 48%, #040D0A 100%)',
+        }}
+      />
+      <div
+        className="fixed inset-0 pointer-events-none opacity-35"
+        style={{
+          backgroundImage:
+            'radial-gradient(circle at 82% 18%, rgba(229,193,108,0.14) 0%, transparent 40%), radial-gradient(circle at 12% 88%, rgba(16,185,129,0.14) 0%, transparent 45%)',
         }}
       />
 
-      {/* Responsive Container: Mobile single-card, Desktop two-column */}
-      <div className="relative z-10 w-full max-w-[460px] lg:max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Main Auth Card (Register / Login + Google below) */}
-        <div className="lg:col-span-7 rounded-3xl border border-[#E5D7B7] bg-white shadow-[0_18px_48px_rgba(165,120,34,0.14)] overflow-hidden">
-          {/* Compact Top Bar: Brand + Welcome Bonus Note + Language Switcher */}
-          <div className="flex items-center justify-between gap-2 px-4 sm:px-6 pt-4 pb-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <WorldWinLogo variant="crown3d" theme="light" size="sm" align="left" showWordmark={false} />
-              <div className="min-w-0">
-                <div className="font-display font-extrabold text-sm tracking-wide text-[#231706] truncate">
-                  {t('appName')}
-                </div>
-                <div className="flex items-center gap-1 text-[11px] font-semibold text-emerald-700 truncate">
-                  <Coins className="w-3.5 h-3.5 text-[#C89328] shrink-0" />
-                  <span className="truncate">{t('welcomeBonusTag')}</span>
-                </div>
+      {/* Responsive Container: Mobile Auth-First, Desktop 12-Col Salon Split */}
+      <div className="relative z-10 w-full max-w-[460px] lg:max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        {/* Left Showcase Column on Desktop / Below Auth on Mobile */}
+        <div className="order-2 lg:order-1 lg:col-span-5 rounded-2xl border border-[#E5C16C]/25 bg-gradient-to-b from-[#0D241C] to-[#071611] p-5 sm:p-6 shadow-[0_20px_55px_rgba(0,0,0,0.55)] flex flex-col justify-between gap-5">
+          <div className="space-y-4">
+            <div className="hidden lg:flex flex-col items-center text-center pb-4 border-b border-[#E5C16C]/15">
+              <WorldWinLogo variant="crown3d" theme="dark" size="md" align="center" subtitle="Royal Emerald Salon" />
+              <p className="mt-2.5 text-xs text-[#B4C4BA] leading-relaxed">{t('signInRequired')}</p>
+            </div>
+
+            {/* Clean Typographic Feature Highlights (No Pill Clutter) */}
+            <div className="divide-y divide-[#E5C16C]/15 text-xs">
+              <div className="py-2.5 flex items-center justify-between gap-2">
+                <span className="text-[#B4C4BA] font-medium">Wallet Rate</span>
+                <span className="font-mono-num font-bold text-[#F2D37D]">1:1 Real Money Coins</span>
+              </div>
+              <div className="py-2.5 flex items-center justify-between gap-2">
+                <span className="text-[#B4C4BA] font-medium">Live Auto Arena</span>
+                <span className="font-semibold text-emerald-300">11 Synced Tables</span>
+              </div>
+              <div className="py-2.5 flex items-center justify-between gap-2">
+                <span className="text-[#B4C4BA] font-medium">Account Access</span>
+                <span className="font-semibold text-[#F5EFE0]">Gmail Code &amp; Google</span>
               </div>
             </div>
 
-            <div className="flex items-center gap-0.5 rounded-xl border border-[#E2D4B2] bg-[#FAF8F2] p-1 shrink-0">
-              <Globe className="w-3.5 h-3.5 text-[#B8821D] ml-1 shrink-0" />
-              {(['en', 'ur', 'hi'] as LanguageCode[]).map((lang) => (
-                <button
-                  key={lang}
-                  type="button"
-                  onClick={() => setLanguage(lang)}
-                  className={`px-2 py-1 rounded-lg text-[11px] font-bold uppercase transition cursor-pointer ${
-                    language === lang
-                      ? 'bg-gradient-to-b from-[#F5DA8D] via-[#D8A444] to-[#B0781B] text-[#231706] shadow-xs'
-                      : 'text-[#544A3D] hover:bg-white hover:text-[#231706]'
-                  }`}
-                >
-                  {lang}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Pending Firebase Email Verification Screen */}
-          {awaitingEmailVerification && firebaseUser ? (
-            <div className="p-5 sm:p-7">
-              <div className="rounded-2xl border border-[#DFC78E] bg-[#FAF8F2] p-5 space-y-4 text-center">
-                <MailCheck className="w-11 h-11 text-emerald-600 mx-auto" />
-                <div className="space-y-1">
-                  <h3 className="font-display text-base font-extrabold text-[#231706]">
-                    Verify Your Email Inbox
-                  </h3>
-                  <p className="text-xs text-[#544A3D] leading-relaxed">
-                    We sent a verification email to{' '}
-                    <strong className="font-mono-num text-[#231706]">{firebaseUser.email}</strong>. Open the email
-                    (check Spam if needed), click the verification link, then tap below.
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={async () => {
-                    setBusy(true);
-                    await refreshEmailVerification(false);
-                    setBusy(false);
-                  }}
-                  className="w-full min-h-[48px] py-2.5 rounded-xl bg-gradient-to-b from-[#F5DA8D] via-[#D8A444] to-[#B0781B] border border-[#9C6812]/80 text-[#231706] font-bold text-sm shadow-[0_6px_18px_rgba(176,120,27,0.28)] cursor-pointer hover:brightness-105 disabled:opacity-50 flex items-center justify-center gap-2"
-                >
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>{busy ? 'CHECKING...' : "I've Verified — Open Game ID"}</span>
-                </button>
-
-                <div className="flex items-center justify-between gap-2 text-xs pt-1">
-                  <button
-                    type="button"
-                    disabled={busy || resendCooldown > 0}
-                    onClick={handleResendFirebaseVerificationEmail}
-                    className="inline-flex items-center gap-1 font-bold text-[#9A6816] hover:underline disabled:opacity-50 cursor-pointer"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span>{resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend Email'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={logout}
-                    className="font-bold text-red-600 hover:underline cursor-pointer"
-                  >
-                    Change Email
-                  </button>
+            <div className="pt-1 space-y-2.5">
+              <div className="leading-snug">
+                <div className="font-bold text-sm text-[#F5EFE0]">Install Mobile / Desktop App</div>
+                <div className="text-xs text-[#9AB0A3] mt-0.5">
+                  Play Aviator, Dragon vs Tiger &amp; 11 Auto Games
                 </div>
               </div>
-            </div>
-          ) : (
-            <>
-              {/* Clean 2-Tab Navigation Header: Register | Login */}
-              <div className="grid grid-cols-2 border-b border-[#EDE3CB] px-4 sm:px-6 mt-1">
+              <div className="flex items-center gap-2.5">
+                <PWAInstallButton label={t('installApp')} compact alwaysShow />
                 <button
                   type="button"
                   onClick={() => {
-                    setEmailSubMode('signup');
-                    clearAlerts();
-                  }}
-                  className={`min-h-[48px] flex items-center justify-center gap-2 text-sm sm:text-base transition cursor-pointer border-b-[3px] ${
-                    emailSubMode === 'signup'
-                      ? 'border-[#C89328] text-[#9A6816] font-bold'
-                      : 'border-transparent text-[#6E604C] hover:text-[#231706] font-semibold'
-                  }`}
-                >
-                  <UserPlus className="w-4 h-4 shrink-0" />
-                  <span>{t('registerTab')}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEmailSubMode('login');
-                    clearAlerts();
-                  }}
-                  className={`min-h-[48px] flex items-center justify-center gap-2 text-sm sm:text-base transition cursor-pointer border-b-[3px] ${
-                    emailSubMode === 'login'
-                      ? 'border-[#C89328] text-[#9A6816] font-bold'
-                      : 'border-transparent text-[#6E604C] hover:text-[#231706] font-semibold'
-                  }`}
-                >
-                  <LogIn className="w-4 h-4 shrink-0" />
-                  <span>{t('loginTab')}</span>
-                </button>
-              </div>
-
-              {/* Form Content */}
-              <div className="p-5 sm:p-7 space-y-4">
-                {emailSubMode === 'signup' ? (
-                  <form
-                    onSubmit={
-                      emailVerifyMethod === 'otp'
-                        ? handleVerifyEmailAndRegister
-                        : handleSendFirebaseEmailVerification
+                    const url = getPublicAppUrl();
+                    if (navigator.share) {
+                      navigator
+                        .share({
+                          title: t('appName'),
+                          text: 'Download & Play Aviator + Dragon vs Tiger on WORLDWIN!',
+                          url,
+                        })
+                        .catch(() => {});
+                    } else {
+                      navigator.clipboard?.writeText(url);
+                      notifyToast(`Link copied (${url}) to share!`, 'green');
                     }
-                    className="space-y-3.5"
-                  >
-                    <p className="text-xs font-medium text-[#4A3C28]">
-                      Gmail / Email Register · 10 Coin Welcome Bonus
-                    </p>
-
-                    {/* Gmail Input Row + Send Code (in Code register mode) */}
-                    <div className="h-12 rounded-xl border border-[#DFC78E] bg-white focus-within:border-[#B8821D] focus-within:ring-2 focus-within:ring-[#D8A444]/25 flex items-center pl-3.5 pr-1.5 gap-2 transition">
-                      <Mail className="w-4 h-4 text-[#B8821D] shrink-0" />
-                      <span className="text-red-500 font-bold text-sm leading-none shrink-0">*</span>
-                      <input
-                        type="email"
-                        required
-                        maxLength={120}
-                        placeholder="Please enter Gmail / Email"
-                        value={emailInput}
-                        onChange={(e) => {
-                          setEmailInput(e.target.value);
-                          if (codeSentToEmail && e.target.value.trim().toLowerCase() !== codeSentToEmail) {
-                            setCodeSentToEmail('');
-                          }
-                        }}
-                        className="flex-1 min-w-0 bg-transparent text-sm text-[#1A150E] placeholder:text-[#8E8170] focus:outline-none"
-                      />
-                      {emailVerifyMethod === 'otp' && (
-                        <button
-                          type="button"
-                          disabled={sendingCode || busy || resendCooldown > 0}
-                          onClick={requestEmailCode}
-                          className="shrink-0 min-h-[36px] px-3 rounded-lg bg-gradient-to-b from-[#F6DC93] via-[#D8A444] to-[#B0781B] border border-[#9C6812]/70 text-[#231706] hover:brightness-105 font-bold text-xs transition cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                        >
-                          {sendingCode
-                            ? 'Sending...'
-                            : resendCooldown > 0
-                              ? `${resendCooldown}s`
-                              : t('sendEmailCode')}
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Method Sub-Switch Row: Code register vs Password registration (Email Link) */}
-                    <div className="flex items-center justify-between gap-2 px-0.5 text-xs">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEmailVerifyMethod('otp');
-                          clearAlerts();
-                        }}
-                        className={`inline-flex items-center gap-2 py-1.5 px-1 rounded-lg transition cursor-pointer ${
-                          emailVerifyMethod === 'otp'
-                            ? 'text-[#9A6816] font-semibold'
-                            : 'text-[#6E604C] hover:text-[#231706] font-medium'
-                        }`}
-                      >
-                        <span
-                          className={`w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center border ${
-                            emailVerifyMethod === 'otp'
-                              ? 'bg-gradient-to-b from-[#F4D98D] to-[#C08B27] text-[#231706] border-[#9C6812]'
-                              : 'bg-white text-[#7D6C52] border-[#DFC78E]'
-                          }`}
-                        >
-                          123
-                        </span>
-                        <span>{t('codeRegisterTab')}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEmailVerifyMethod('firebase_link');
-                          clearAlerts();
-                        }}
-                        className={`inline-flex items-center gap-2 py-1.5 px-1 rounded-lg transition cursor-pointer ${
-                          emailVerifyMethod === 'firebase_link'
-                            ? 'text-[#9A6816] font-semibold'
-                            : 'text-[#6E604C] hover:text-[#231706] font-medium'
-                        }`}
-                      >
-                        <span
-                          className={`w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center border ${
-                            emailVerifyMethod === 'firebase_link'
-                              ? 'bg-gradient-to-b from-[#F4D98D] to-[#C08B27] text-[#231706] border-[#9C6812]'
-                              : 'bg-white text-[#7D6C52] border-[#DFC78E]'
-                          }`}
-                        >
-                          ••
-                        </span>
-                        <span>{t('passwordRegisterTab')}</span>
-                      </button>
-                    </div>
-
-                    {/* 6-Digit Gmail Code Box (in Code register mode) */}
-                    {emailVerifyMethod === 'otp' && (
-                      <div className="space-y-2">
-                        {codeSentToEmail && (
-                          <div className="rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs text-emerald-900 flex items-center gap-2">
-                            <MailCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-                            <span>
-                              Code sent to <strong className="font-mono-num">{codeSentToEmail}</strong> — check Gmail &amp; enter below.
-                            </span>
-                          </div>
-                        )}
-
-                        <div className="h-12 rounded-xl border border-[#DFC78E] bg-white focus-within:border-[#B8821D] focus-within:ring-2 focus-within:ring-[#D8A444]/25 flex items-center pl-3.5 pr-1.5 gap-2 transition">
-                          <KeyRound className="w-4 h-4 text-[#B8821D] shrink-0" />
-                          <span className="text-red-500 font-bold text-sm leading-none shrink-0">*</span>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            maxLength={6}
-                            required
-                            placeholder="Enter 6-digit Gmail code"
-                            value={emailOtpCode}
-                            onChange={(e) => setEmailOtpCode(e.target.value.replace(/[^\d]/g, ''))}
-                            className="flex-1 min-w-0 bg-transparent font-mono-num text-sm font-bold tracking-widest text-[#1A150E] placeholder:tracking-normal placeholder:font-sans placeholder:font-normal placeholder:text-[#8E8170] focus:outline-none"
-                          />
-                          <button
-                            type="button"
-                            onClick={handlePasteOtpCode}
-                            className="shrink-0 min-h-[36px] px-3 rounded-lg bg-[#FAF5E8] hover:bg-[#F3E7C8] border border-[#DFC78E] text-[#8A5A10] font-bold text-xs cursor-pointer transition"
-                          >
-                            Paste
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Password Input Row with Show/Hide Toggle */}
-                    <div className="h-12 rounded-xl border border-[#DFC78E] bg-white focus-within:border-[#B8821D] focus-within:ring-2 focus-within:ring-[#D8A444]/25 flex items-center pl-3.5 pr-1 gap-2 transition">
-                      <Lock className="w-4 h-4 text-[#B8821D] shrink-0" />
-                      <span className="text-red-500 font-bold text-sm leading-none shrink-0">*</span>
-                      <input
-                        type={showPassword ? 'text' : 'password'}
-                        required
-                        minLength={6}
-                        maxLength={64}
-                        placeholder="Enter password (min 6 chars)"
-                        value={emailPassword}
-                        onChange={(e) => setEmailPassword(e.target.value)}
-                        className="flex-1 min-w-0 bg-transparent text-sm text-[#1A150E] placeholder:text-[#8E8170] focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword((prev) => !prev)}
-                        aria-label={showPassword ? 'Hide password' : 'Show password'}
-                        className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#B8821D] hover:text-[#8A5A10] cursor-pointer shrink-0"
-                      >
-                        {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-                      </button>
-                    </div>
-
-                    {/* 4-Segment Password Strength Meter */}
-                    <div className="flex items-center gap-3 px-0.5">
-                      <span className="text-xs font-medium text-[#544A3D] shrink-0">
-                        {t('passwordStrength')}
-                      </span>
-                      <div className="grid grid-cols-4 gap-2 flex-1 max-w-[240px]">
-                        {[0, 1, 2, 3].map((idx) => (
-                          <div
-                            key={idx}
-                            className={`h-1.5 rounded-full transition-colors duration-200 ${strengthSegmentColor(idx)}`}
-                          />
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* 18+ User Agreement Checkbox */}
-                    <div className="flex items-start gap-2.5 pt-0.5 text-xs text-[#544A3D] leading-relaxed">
-                      <input
-                        id="worldwin-agreement-check"
-                        type="checkbox"
-                        checked={agreedTerms}
-                        onChange={(e) => setAgreedTerms(e.target.checked)}
-                        className="mt-0.5 w-4 h-4 rounded accent-[#B8821D] cursor-pointer shrink-0"
-                      />
-                      <label htmlFor="worldwin-agreement-check" className="cursor-pointer select-none">
-                        {t('agreeTermsPrefix')}{' '}
-                        <button
-                          type="button"
-                          onClick={() => setShowAgreementModal(true)}
-                          className="text-[#9A6816] hover:text-[#784E0B] hover:underline font-semibold cursor-pointer"
-                        >
-                          «{t('userAgreementLink')}»
-                        </button>
-                      </label>
-                    </div>
-
-                    {/* Primary Golden Register CTA */}
-                    <button
-                      type="submit"
-                      disabled={busy || sendingCode}
-                      className="w-full min-h-[48px] py-3 rounded-xl bg-gradient-to-b from-[#F5DA8D] via-[#D8A444] to-[#B0781B] border border-[#9C6812]/80 hover:brightness-105 active:scale-[0.99] text-[#231706] font-extrabold text-base shadow-[0_6px_18px_rgba(176,120,27,0.28)] cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2 transition"
-                    >
-                      <span>
-                        {busy
-                          ? emailVerifyMethod === 'otp'
-                            ? 'Verifying & Registering...'
-                            : 'Sending Verification Email...'
-                          : t('registerTab')}
-                      </span>
-                    </button>
-                  </form>
-                ) : (
-                  <form onSubmit={handleEmailLogin} className="space-y-3.5">
-                    <p className="text-xs font-medium text-[#4A3C28]">
-                      Login with your registered Gmail / Email &amp; Password
-                    </p>
-
-                    <div className="h-12 rounded-xl border border-[#DFC78E] bg-white focus-within:border-[#B8821D] focus-within:ring-2 focus-within:ring-[#D8A444]/25 flex items-center px-3.5 gap-2 transition">
-                      <Mail className="w-4 h-4 text-[#B8821D] shrink-0" />
-                      <span className="text-red-500 font-bold text-sm leading-none shrink-0">*</span>
-                      <input
-                        type="email"
-                        required
-                        maxLength={120}
-                        placeholder="Please enter Gmail / Email"
-                        value={emailInput}
-                        onChange={(e) => setEmailInput(e.target.value)}
-                        className="flex-1 min-w-0 bg-transparent text-sm text-[#1A150E] placeholder:text-[#8E8170] focus:outline-none"
-                      />
-                    </div>
-
-                    <div className="h-12 rounded-xl border border-[#DFC78E] bg-white focus-within:border-[#B8821D] focus-within:ring-2 focus-within:ring-[#D8A444]/25 flex items-center pl-3.5 pr-1 gap-2 transition">
-                      <Lock className="w-4 h-4 text-[#B8821D] shrink-0" />
-                      <span className="text-red-500 font-bold text-sm leading-none shrink-0">*</span>
-                      <input
-                        type={showPassword ? 'text' : 'password'}
-                        required
-                        minLength={6}
-                        maxLength={64}
-                        placeholder="Enter password"
-                        value={emailPassword}
-                        onChange={(e) => setEmailPassword(e.target.value)}
-                        className="flex-1 min-w-0 bg-transparent text-sm text-[#1A150E] placeholder:text-[#8E8170] focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword((prev) => !prev)}
-                        aria-label={showPassword ? 'Hide password' : 'Show password'}
-                        className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#B8821D] hover:text-[#8A5A10] cursor-pointer shrink-0"
-                      >
-                        {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-                      </button>
-                    </div>
-
-                    <button
-                      type="submit"
-                      disabled={busy}
-                      className="w-full min-h-[48px] py-3 rounded-xl bg-gradient-to-b from-[#F5DA8D] via-[#D8A444] to-[#B0781B] border border-[#9C6812]/80 hover:brightness-105 active:scale-[0.99] text-[#231706] font-extrabold text-base shadow-[0_6px_18px_rgba(176,120,27,0.28)] cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2 transition"
-                    >
-                      <span>{busy ? 'Signing in...' : t('emailLoginBtn')}</span>
-                    </button>
-                  </form>
-                )}
-
-                {/* Error & Setup Guidance Panels */}
-                {errorMsg && (
-                  <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-900 space-y-2">
-                    <div className="flex items-start gap-2">
-                      <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-                      <span className="font-medium">{errorMsg}</span>
-                    </div>
-
-                    {emailConfigHelp && (
-                      <div className="text-[11px] text-[#3B2B10] bg-amber-50 rounded-lg p-2.5 space-y-1.5 border border-[#DFC78E]">
-                        <p className="font-bold text-[#8A5A10]">For 6-Digit Email Code on Vercel / Custom Domain:</p>
-                        <p>
-                          Add <code className="font-mono font-bold">SMTP_HOST</code> (<code>smtp.gmail.com</code>),{' '}
-                          <code className="font-mono font-bold">SMTP_PORT</code> (<code>465</code>),{' '}
-                          <code className="font-mono font-bold">SMTP_USER</code>, and{' '}
-                          <code className="font-mono font-bold">SMTP_PASS</code> in Vercel{' '}
-                          <strong>Settings → Environment Variables (Production)</strong> and redeploy.
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEmailVerifyMethod('firebase_link');
-                            clearAlerts();
-                          }}
-                          className="font-bold text-[#9A6816] underline cursor-pointer"
-                        >
-                          Or switch to Password registration (Firebase Email Link) →
-                        </button>
-                      </div>
-                    )}
-
-                    {emailProviderDisabledHelp && (
-                      <div className="text-[11px] text-[#3B2B10] bg-amber-50 rounded-lg p-2.5 space-y-1.5 border border-[#DFC78E]">
-                        <p className="font-bold text-[#8A5A10]">Enable Email/Password in Firebase Console:</p>
-                        <p>1. Open Authentication → Sign-in method → Enable Email/Password.</p>
-                        <p>2. Save, then return here to complete creating your Game ID.</p>
-                        <a
-                          href={`https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/authentication/providers`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-[#9A6816] font-bold underline"
-                        >
-                          <span>Open Firebase Auth Providers</span>
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
-                      </div>
-                    )}
-
-                    {unauthorizedDomainHelp && (
-                      <div className="text-[11px] text-[#3B2B10] bg-amber-50 rounded-lg p-2.5 space-y-1.5 border border-[#DFC78E]">
-                        <p className="font-bold text-[#8A5A10]">Authorize Domains in Firebase Console:</p>
-                        <p>
-                          Add{' '}
-                          <code className="font-mono font-bold">
-                            {typeof window !== 'undefined' ? window.location.hostname : 'worldwin447.com'}
-                          </code>
-                          , <code className="font-mono font-bold">worldwin447.com</code>,{' '}
-                          <code className="font-mono font-bold">worldwin447.pk</code>, and{' '}
-                          <code className="font-mono font-bold">worldwin447.vercel.app</code> under Authentication →
-                          Settings → Authorized domains.
-                        </p>
-                        <div className="flex items-center gap-3 flex-wrap pt-0.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const host =
-                                typeof window !== 'undefined' ? window.location.hostname : 'worldwin447.com';
-                              navigator.clipboard?.writeText(host);
-                              setCopiedDomain(true);
-                              setTimeout(() => setCopiedDomain(false), 1800);
-                            }}
-                            className="inline-flex items-center gap-1 rounded-md border border-[#DFC78E] bg-white px-2 py-1 text-[11px] font-bold text-[#8A5A10] cursor-pointer"
-                          >
-                            {copiedDomain ? (
-                              <Check className="w-3 h-3 text-emerald-600" />
-                            ) : (
-                              <Copy className="w-3 h-3" />
-                            )}
-                            <span>{copiedDomain ? 'Domain Copied' : 'Copy Current Domain'}</span>
-                          </button>
-                          <a
-                            href={`https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/authentication/settings`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 text-[#9A6816] font-bold underline"
-                          >
-                            <span>Open Authorized Domains</span>
-                            <ExternalLink className="w-3 h-3" />
-                          </a>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Bottom Google Section: Hairline Divider + Centered Circular Google G Button */}
-                <div className="pt-2 space-y-3">
-                  <div className="flex items-center gap-3 text-xs text-[#7D6C52] font-medium">
-                    <span className="h-px flex-1 bg-[#E5D7B7]" />
-                    <span>{t('orContinueWith')}</span>
-                    <span className="h-px flex-1 bg-[#E5D7B7]" />
-                  </div>
-
-                  <div className="flex flex-col items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={loginWithGoogle}
-                      aria-label={t('signInGoogle')}
-                      title={t('signInGoogle')}
-                      className="w-12 h-12 rounded-full border border-[#DFC78E] bg-white shadow-sm hover:shadow-md hover:border-[#B8821D] active:scale-95 flex items-center justify-center transition cursor-pointer"
-                    >
-                      <GoogleMark />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={loginWithGoogle}
-                      className="text-xs font-semibold text-[#544A3D] hover:text-[#9A6816] cursor-pointer"
-                    >
-                      {t('signInGoogle')}
-                    </button>
-                  </div>
-                </div>
+                  }}
+                  title={t('share')}
+                  className="w-10 h-10 rounded-xl border border-[#E5C16C]/30 bg-[#071611] hover:border-[#E5C16C]/65 flex items-center justify-center text-[#F2D37D] cursor-pointer transition shrink-0"
+                >
+                  <Share2 className="w-4 h-4" />
+                </button>
               </div>
-            </>
-          )}
-        </div>
-
-        {/* Side Column on Desktop / Compact Below on Mobile: WORLDWIN Info, App Install & Official Links */}
-        <div className="lg:col-span-5 rounded-3xl border border-[#E5D7B7] bg-white/95 p-5 sm:p-6 shadow-[0_14px_40px_rgba(165,120,34,0.10)] space-y-4">
-          <div className="hidden lg:flex flex-col items-center text-center pb-2 border-b border-[#EDE3CB]">
-            <WorldWinLogo variant="crown3d" theme="light" size="md" align="center" subtitle="Best game in the World" />
-            <p className="mt-2 text-xs text-[#544A3D] leading-relaxed">{t('signInRequired')}</p>
-          </div>
-
-          <div className="space-y-2.5">
-            <div className="leading-snug">
-              <div className="font-bold text-sm text-[#231706]">Install Mobile / Desktop App</div>
-              <div className="text-xs text-[#6E604C] mt-0.5">
-                Play Aviator, Dragon vs Tiger &amp; 11 Auto Games
-              </div>
-            </div>
-            <div className="flex items-center gap-2.5">
-              <PWAInstallButton label={t('installApp')} compact alwaysShow />
-              <button
-                type="button"
-                onClick={() => {
-                  const url = getPublicAppUrl();
-                  if (navigator.share) {
-                    navigator
-                      .share({
-                        title: t('appName'),
-                        text: 'Download & Play Aviator + Dragon vs Tiger on WORLDWIN!',
-                        url,
-                      })
-                      .catch(() => {});
-                  } else {
-                    navigator.clipboard?.writeText(url);
-                    notifyToast(`Link copied (${url}) to share!`, 'green');
-                  }
-                }}
-                title={t('share')}
-                className="w-11 h-11 rounded-xl border border-[#DFC78E] bg-[#FAF8F2] hover:bg-white flex items-center justify-center text-[#B8821D] hover:border-[#9C6812] shadow-xs cursor-pointer transition"
-              >
-                <Share2 className="w-4 h-4" />
-              </button>
             </div>
           </div>
 
-          <div className="space-y-1.5 pt-2 border-t border-[#EDE3CB]">
-            <div className="text-[11px] font-bold text-[#6E604C] flex items-center gap-1.5">
-              <Globe className="w-3.5 h-3.5 text-[#C08B27]" />
+          <div className="space-y-2 pt-3 border-t border-[#E5C16C]/15">
+            <div className="text-[11px] font-bold text-[#9AB0A3] flex items-center gap-1.5">
+              <Globe className="w-3.5 h-3.5 text-[#F2D37D]" />
               <span>Official WORLDWIN Links</span>
             </div>
             <div className="grid grid-cols-1 gap-1.5">
@@ -1188,13 +702,13 @@ export const SignInGate: React.FC = () => {
                 return (
                   <div
                     key={domainUrl}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-[#E5D7B7] bg-[#FAF8F2] px-3 py-1.5 text-xs"
+                    className="flex items-center justify-between gap-2 rounded-xl border border-[#E5C16C]/20 bg-[#05100C] px-3 py-1.5 text-xs"
                   >
                     <a
                       href={domainUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 font-mono-num font-bold text-[#8A5A10] hover:underline truncate"
+                      className="inline-flex items-center gap-1.5 font-mono-num font-bold text-[#F2D37D] hover:underline truncate"
                     >
                       <span className="truncate">{label}</span>
                       <ExternalLink className="w-3 h-3 shrink-0" />
@@ -1207,9 +721,9 @@ export const SignInGate: React.FC = () => {
                         notifyToast(`Copied ${label}!`, 'green');
                         setTimeout(() => setCopiedOfficialUrl(null), 1800);
                       }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-[#DFC78E] bg-white px-2.5 py-1 text-[11px] font-bold text-[#8A5A10] hover:border-[#B8821D] cursor-pointer shrink-0"
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#E5C16C]/25 bg-[#0D241C] px-2.5 py-1 text-[11px] font-bold text-[#F5EFE0] hover:border-[#E5C16C]/60 cursor-pointer shrink-0 whitespace-nowrap"
                     >
-                      {isCopied ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                      {isCopied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3 text-[#F2D37D]" />}
                       <span>{isCopied ? 'Copied' : 'Copy'}</span>
                     </button>
                   </div>
@@ -1217,10 +731,498 @@ export const SignInGate: React.FC = () => {
               })}
             </div>
           </div>
+        </div>
 
-          <div className="pt-1 flex items-center justify-center gap-2 text-xs text-[#544A3D] font-medium">
-            <CheckCircle2 className="w-4 h-4 text-[#C08B27] shrink-0" />
-            <span>Instant Game ID · 10 Coin Welcome Bonus · Cloud Wallet</span>
+        {/* Main Auth Card (Register / Login + Email Code + Google Sign-In) */}
+        <div className="order-1 lg:order-2 lg:col-span-7 rounded-2xl border border-[#E5C16C]/35 bg-[#0B2019]/95 shadow-[0_22px_60px_rgba(0,0,0,0.65)] overflow-hidden flex flex-col justify-between">
+          <div>
+            {/* Compact Top Bar: Brand + Welcome Bonus + Language Switcher */}
+            <div className="flex items-center justify-between gap-2 px-4 sm:px-6 pt-4 pb-3 border-b border-[#E5C16C]/15 bg-[#071611]/70">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <WorldWinLogo variant="crown3d" theme="dark" size="sm" align="left" showWordmark={false} />
+                <div className="min-w-0">
+                  <div className="font-display font-extrabold text-sm sm:text-base tracking-wider text-[#F2D37D] truncate">
+                    {t('appName')}
+                  </div>
+                  <div className="flex items-center gap-1 text-[11px] font-semibold text-emerald-300 truncate">
+                    <Coins className="w-3.5 h-3.5 text-[#F2D37D] shrink-0" />
+                    <span className="truncate">{t('welcomeBonusTag')}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-0.5 rounded-xl border border-[#E5C16C]/25 bg-[#05100C] p-1 shrink-0">
+                <Globe className="w-3.5 h-3.5 text-[#E5C16C] ml-1 shrink-0" />
+                {(['en', 'ur', 'hi'] as LanguageCode[]).map((lang) => (
+                  <button
+                    key={lang}
+                    type="button"
+                    onClick={() => setLanguage(lang)}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-bold uppercase transition cursor-pointer ${
+                      language === lang
+                        ? 'bg-gradient-to-b from-[#F6DF98] via-[#D9A744] to-[#AA7418] text-[#140E04]'
+                        : 'text-[#B4C4BA] hover:text-[#F5EFE0]'
+                    }`}
+                  >
+                    {lang}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Pending Firebase Email Verification Screen */}
+            {awaitingEmailVerification && firebaseUser ? (
+              <div className="p-5 sm:p-7">
+                <div className="rounded-2xl border border-[#E5C16C]/30 bg-[#05100C] p-5 space-y-4 text-center">
+                  <MailCheck className="w-11 h-11 text-emerald-400 mx-auto" />
+                  <div className="space-y-1">
+                    <h3 className="font-display text-base font-extrabold text-[#F2D37D]">
+                      Verify Your Email Inbox
+                    </h3>
+                    <p className="text-xs text-[#B4C4BA] leading-relaxed">
+                      We sent a verification email to{' '}
+                      <strong className="font-mono-num text-[#F5EFE0]">{firebaseUser.email}</strong>. Open the email
+                      (check Spam if needed), click the verification link, then tap below.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      await refreshEmailVerification(false);
+                      setBusy(false);
+                    }}
+                    className="w-full min-h-[48px] py-2.5 rounded-xl bg-gradient-to-b from-[#F6DF98] via-[#D9A744] to-[#AA7418] border border-[#F6DF98]/40 text-[#140E04] font-extrabold text-sm shadow-lg cursor-pointer hover:brightness-105 disabled:opacity-50 flex items-center justify-center gap-2"
+                  >
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>{busy ? 'CHECKING...' : "I've Verified — Open Game ID"}</span>
+                  </button>
+
+                  <div className="flex items-center justify-between gap-2 text-xs pt-1">
+                    <button
+                      type="button"
+                      disabled={busy || resendCooldown > 0}
+                      onClick={handleResendFirebaseVerificationEmail}
+                      className="inline-flex items-center gap-1 font-bold text-[#F2D37D] hover:underline disabled:opacity-50 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>{resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend Email'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={logout}
+                      className="font-bold text-rose-400 hover:underline cursor-pointer"
+                    >
+                      Change Email
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <>
+                {/* Segmented 2-Tab Navigation Header: Register | Login */}
+                <div className="grid grid-cols-2 border-b border-[#E5C16C]/15 px-4 sm:px-6 bg-[#081A14]/60">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmailSubMode('signup');
+                      clearAlerts();
+                    }}
+                    className={`min-h-[48px] flex items-center justify-center gap-2 text-sm sm:text-base transition cursor-pointer border-b-[3px] whitespace-nowrap ${
+                      emailSubMode === 'signup'
+                        ? 'border-[#E5C16C] text-[#F2D37D] font-bold'
+                        : 'border-transparent text-[#9AB0A3] hover:text-[#F5EFE0] font-semibold'
+                    }`}
+                  >
+                    <UserPlus className="w-4 h-4 shrink-0" />
+                    <span>{t('registerTab')}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmailSubMode('login');
+                      clearAlerts();
+                    }}
+                    className={`min-h-[48px] flex items-center justify-center gap-2 text-sm sm:text-base transition cursor-pointer border-b-[3px] whitespace-nowrap ${
+                      emailSubMode === 'login'
+                        ? 'border-[#E5C16C] text-[#F2D37D] font-bold'
+                        : 'border-transparent text-[#9AB0A3] hover:text-[#F5EFE0] font-semibold'
+                    }`}
+                  >
+                    <LogIn className="w-4 h-4 shrink-0" />
+                    <span>{t('loginTab')}</span>
+                  </button>
+                </div>
+
+                {/* Form Content */}
+                <div className="p-5 sm:p-7 space-y-4">
+                  {emailSubMode === 'signup' ? (
+                    <form
+                      onSubmit={
+                        emailVerifyMethod === 'otp'
+                          ? handleVerifyEmailAndRegister
+                          : handleSendFirebaseEmailVerification
+                      }
+                      className="space-y-3.5"
+                    >
+                      <p className="text-xs font-medium text-[#B4C4BA]">
+                        Gmail / Email Register · Real-Money Coin Wallet
+                      </p>
+
+                      {/* Gmail Input Row + Send Code (in Code register mode) */}
+                      <div className="h-12 rounded-xl border border-[#E5C16C]/25 bg-[#05100C] focus-within:border-[#E5C16C] focus-within:ring-2 focus-within:ring-[#E5C16C]/20 flex items-center pl-3.5 pr-1.5 gap-2 transition">
+                        <Mail className="w-4 h-4 text-[#E5C16C] shrink-0" />
+                        <span className="text-rose-400 font-bold text-sm leading-none shrink-0">*</span>
+                        <input
+                          type="email"
+                          required
+                          maxLength={120}
+                          placeholder="Please enter Gmail / Email"
+                          value={emailInput}
+                          onChange={(e) => {
+                            setEmailInput(e.target.value);
+                            if (codeSentToEmail && e.target.value.trim().toLowerCase() !== codeSentToEmail) {
+                              setCodeSentToEmail('');
+                            }
+                          }}
+                          className="flex-1 min-w-0 bg-transparent text-sm text-[#F5EFE0] placeholder:text-[#70887C] focus:outline-none"
+                        />
+                        {emailVerifyMethod === 'otp' && (
+                          <button
+                            type="button"
+                            disabled={sendingCode || busy || resendCooldown > 0}
+                            onClick={requestEmailCode}
+                            className="shrink-0 min-h-[36px] px-3.5 rounded-lg bg-gradient-to-b from-[#F6DF98] via-[#D9A744] to-[#AA7418] border border-[#F6DF98]/40 text-[#140E04] hover:brightness-105 font-extrabold text-xs transition cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                          >
+                            {sendingCode
+                              ? 'Sending...'
+                              : resendCooldown > 0
+                                ? `${resendCooldown}s`
+                                : t('sendEmailCode')}
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Method Sub-Switch Row */}
+                      <div className="grid grid-cols-2 gap-2 p-1 rounded-xl border border-[#E5C16C]/15 bg-[#05100C] text-xs">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEmailVerifyMethod('otp');
+                            clearAlerts();
+                          }}
+                          className={`inline-flex items-center justify-center gap-2 py-2 px-2 rounded-lg transition cursor-pointer whitespace-nowrap ${
+                            emailVerifyMethod === 'otp'
+                              ? 'bg-[#123326] text-[#F2D37D] font-bold border border-[#E5C16C]/35'
+                              : 'text-[#9AB0A3] hover:text-[#F5EFE0] font-medium'
+                          }`}
+                        >
+                          <span className="font-mono-num text-[10px] font-extrabold">123</span>
+                          <span className="truncate">{t('codeRegisterTab')}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEmailVerifyMethod('firebase_link');
+                            clearAlerts();
+                          }}
+                          className={`inline-flex items-center justify-center gap-2 py-2 px-2 rounded-lg transition cursor-pointer whitespace-nowrap ${
+                            emailVerifyMethod === 'firebase_link'
+                              ? 'bg-[#123326] text-[#F2D37D] font-bold border border-[#E5C16C]/35'
+                              : 'text-[#9AB0A3] hover:text-[#F5EFE0] font-medium'
+                          }`}
+                        >
+                          <span className="text-[10px] font-extrabold">••</span>
+                          <span className="truncate">{t('passwordRegisterTab')}</span>
+                        </button>
+                      </div>
+
+                      {/* 6-Digit Gmail Code Box (in Code register mode) */}
+                      {emailVerifyMethod === 'otp' && (
+                        <div className="space-y-2">
+                          {codeSentToEmail && (
+                            <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/60 px-3 py-2 text-xs text-emerald-200 flex items-center gap-2">
+                              <MailCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                              <span>
+                                Code sent to <strong className="font-mono-num text-white">{codeSentToEmail}</strong> — check Gmail &amp; enter below.
+                              </span>
+                            </div>
+                          )}
+
+                          <div className="h-12 rounded-xl border border-[#E5C16C]/25 bg-[#05100C] focus-within:border-[#E5C16C] focus-within:ring-2 focus-within:ring-[#E5C16C]/20 flex items-center pl-3.5 pr-1.5 gap-2 transition">
+                            <KeyRound className="w-4 h-4 text-[#E5C16C] shrink-0" />
+                            <span className="text-rose-400 font-bold text-sm leading-none shrink-0">*</span>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              maxLength={6}
+                              required
+                              placeholder="Enter 6-digit Gmail code"
+                              value={emailOtpCode}
+                              onChange={(e) => setEmailOtpCode(e.target.value.replace(/[^\d]/g, ''))}
+                              className="flex-1 min-w-0 bg-transparent font-mono-num text-sm font-bold tracking-widest text-[#F5EFE0] placeholder:tracking-normal placeholder:font-sans placeholder:font-normal placeholder:text-[#70887C] focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={handlePasteOtpCode}
+                              className="shrink-0 min-h-[36px] px-3 rounded-lg bg-[#102B21] hover:bg-[#173A2D] border border-[#E5C16C]/30 text-[#F2D37D] font-bold text-xs cursor-pointer transition whitespace-nowrap"
+                            >
+                              Paste
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Password Input Row */}
+                      <div className="h-12 rounded-xl border border-[#E5C16C]/25 bg-[#05100C] focus-within:border-[#E5C16C] focus-within:ring-2 focus-within:ring-[#E5C16C]/20 flex items-center pl-3.5 pr-1 gap-2 transition">
+                        <Lock className="w-4 h-4 text-[#E5C16C] shrink-0" />
+                        <span className="text-rose-400 font-bold text-sm leading-none shrink-0">*</span>
+                        <input
+                          type={showPassword ? 'text' : 'password'}
+                          required
+                          minLength={6}
+                          maxLength={64}
+                          placeholder="Enter password (min 6 chars)"
+                          value={emailPassword}
+                          onChange={(e) => setEmailPassword(e.target.value)}
+                          className="flex-1 min-w-0 bg-transparent text-sm text-[#F5EFE0] placeholder:text-[#70887C] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword((prev) => !prev)}
+                          aria-label={showPassword ? 'Hide password' : 'Show password'}
+                          className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#E5C16C] hover:text-[#FFF7DF] cursor-pointer shrink-0"
+                        >
+                          {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                        </button>
+                      </div>
+
+                      {/* 4-Segment Password Strength Meter */}
+                      <div className="flex items-center gap-3 px-0.5">
+                        <span className="text-xs font-medium text-[#9AB0A3] shrink-0">
+                          {t('passwordStrength')}
+                        </span>
+                        <div className="grid grid-cols-4 gap-2 flex-1 max-w-[240px]">
+                          {[0, 1, 2, 3].map((idx) => (
+                            <div
+                              key={idx}
+                              className={`h-1.5 rounded-full transition-colors duration-200 ${strengthSegmentColor(idx)}`}
+                            />
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* 18+ User Agreement Checkbox */}
+                      <div className="flex items-start gap-2.5 pt-0.5 text-xs text-[#B4C4BA] leading-relaxed">
+                        <input
+                          id="worldwin-agreement-check"
+                          type="checkbox"
+                          checked={agreedTerms}
+                          onChange={(e) => setAgreedTerms(e.target.checked)}
+                          className="mt-0.5 w-4 h-4 rounded accent-[#D9A744] cursor-pointer shrink-0"
+                        />
+                        <label htmlFor="worldwin-agreement-check" className="cursor-pointer select-none">
+                          {t('agreeTermsPrefix')}{' '}
+                          <button
+                            type="button"
+                            onClick={() => setShowAgreementModal(true)}
+                            className="text-[#F2D37D] hover:underline font-semibold cursor-pointer"
+                          >
+                            «{t('userAgreementLink')}»
+                          </button>
+                        </label>
+                      </div>
+
+                      {/* Primary Champagne Gold Register CTA */}
+                      <button
+                        type="submit"
+                        disabled={busy || sendingCode}
+                        className="w-full min-h-[48px] py-3 rounded-xl bg-gradient-to-b from-[#F6DF98] via-[#D9A744] to-[#AA7418] border border-[#F6DF98]/45 hover:brightness-105 active:scale-[0.99] text-[#140E04] font-extrabold text-base shadow-[0_10px_26px_rgba(217,167,68,0.25)] cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2 transition"
+                      >
+                        <span>
+                          {busy
+                            ? emailVerifyMethod === 'otp'
+                              ? 'Verifying & Registering...'
+                              : 'Sending Verification Email...'
+                            : t('registerTab')}
+                        </span>
+                      </button>
+                    </form>
+                  ) : (
+                    <form onSubmit={handleEmailLogin} className="space-y-3.5">
+                      <p className="text-xs font-medium text-[#B4C4BA]">
+                        Login with your registered Gmail / Email &amp; Password
+                      </p>
+
+                      <div className="h-12 rounded-xl border border-[#E5C16C]/25 bg-[#05100C] focus-within:border-[#E5C16C] focus-within:ring-2 focus-within:ring-[#E5C16C]/20 flex items-center px-3.5 gap-2 transition">
+                        <Mail className="w-4 h-4 text-[#E5C16C] shrink-0" />
+                        <span className="text-rose-400 font-bold text-sm leading-none shrink-0">*</span>
+                        <input
+                          type="email"
+                          required
+                          maxLength={120}
+                          placeholder="Please enter Gmail / Email"
+                          value={emailInput}
+                          onChange={(e) => setEmailInput(e.target.value)}
+                          className="flex-1 min-w-0 bg-transparent text-sm text-[#F5EFE0] placeholder:text-[#70887C] focus:outline-none"
+                        />
+                      </div>
+
+                      <div className="h-12 rounded-xl border border-[#E5C16C]/25 bg-[#05100C] focus-within:border-[#E5C16C] focus-within:ring-2 focus-within:ring-[#E5C16C]/20 flex items-center pl-3.5 pr-1 gap-2 transition">
+                        <Lock className="w-4 h-4 text-[#E5C16C] shrink-0" />
+                        <span className="text-rose-400 font-bold text-sm leading-none shrink-0">*</span>
+                        <input
+                          type={showPassword ? 'text' : 'password'}
+                          required
+                          minLength={6}
+                          maxLength={64}
+                          placeholder="Enter password"
+                          value={emailPassword}
+                          onChange={(e) => setEmailPassword(e.target.value)}
+                          className="flex-1 min-w-0 bg-transparent text-sm text-[#F5EFE0] placeholder:text-[#70887C] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword((prev) => !prev)}
+                          aria-label={showPassword ? 'Hide password' : 'Show password'}
+                          className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#E5C16C] hover:text-[#FFF7DF] cursor-pointer shrink-0"
+                        >
+                          {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                        </button>
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="w-full min-h-[48px] py-3 rounded-xl bg-gradient-to-b from-[#F6DF98] via-[#D9A744] to-[#AA7418] border border-[#F6DF98]/45 hover:brightness-105 active:scale-[0.99] text-[#140E04] font-extrabold text-base shadow-[0_10px_26px_rgba(217,167,68,0.25)] cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2 transition"
+                      >
+                        <span>{busy ? 'Signing in...' : t('emailLoginBtn')}</span>
+                      </button>
+                    </form>
+                  )}
+
+                  {/* Error & Setup Guidance Panels */}
+                  {errorMsg && (
+                    <div className="rounded-xl border border-rose-500/40 bg-rose-950/60 p-3 text-xs text-rose-100 space-y-2">
+                      <div className="flex items-start gap-2">
+                        <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                        <span className="font-semibold">{errorMsg}</span>
+                      </div>
+
+                      {emailConfigHelp && (
+                        <div className="text-[11px] text-[#F5EFE0] bg-[#071611] rounded-lg p-2.5 space-y-2 border border-[#E5C16C]/25">
+                          <p className="font-bold text-[#F2D37D]">
+                            6-Digit Email Code Server Setup ({typeof window !== 'undefined' ? window.location.hostname : 'Host'}):
+                          </p>
+                          <p className="text-[#B4C4BA]">
+                            Set <code className="font-mono font-bold text-[#F5EFE0]">SMTP_HOST</code>,{' '}
+                            <code className="font-mono font-bold text-[#F5EFE0]">SMTP_PORT</code>,{' '}
+                            <code className="font-mono font-bold text-[#F5EFE0]">SMTP_USER</code>, and{' '}
+                            <code className="font-mono font-bold text-[#F5EFE0]">SMTP_PASS</code> in deployment environment variables and redeploy.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEmailVerifyMethod('firebase_link');
+                              clearAlerts();
+                            }}
+                            className="w-full py-2 px-3 rounded-lg bg-gradient-to-b from-[#F6DF98] via-[#D9A744] to-[#AA7418] border border-[#F6DF98]/40 text-[#140E04] font-bold cursor-pointer hover:brightness-105 text-center"
+                          >
+                            Verify Gmail Right Now via Firebase Link (No SMTP Needed) →
+                          </button>
+                        </div>
+                      )}
+
+                      {emailProviderDisabledHelp && (
+                        <div className="text-[11px] text-[#F5EFE0] bg-[#071611] rounded-lg p-2.5 space-y-1.5 border border-[#E5C16C]/25">
+                          <p className="font-bold text-[#F2D37D]">Enable Email/Password in Firebase Console:</p>
+                          <p className="text-[#B4C4BA]">1. Open Authentication → Sign-in method → Enable Email/Password.</p>
+                          <p className="text-[#B4C4BA]">2. Save, then return here to complete creating your Game ID.</p>
+                          <a
+                            href={`https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/authentication/providers`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-[#F2D37D] font-bold underline"
+                          >
+                            <span>Open Firebase Auth Providers</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        </div>
+                      )}
+
+                      {unauthorizedDomainHelp && (
+                        <div className="text-[11px] text-[#F5EFE0] bg-[#071611] rounded-lg p-2.5 space-y-1.5 border border-[#E5C16C]/25">
+                          <p className="font-bold text-[#F2D37D]">Authorize Domains in Firebase Console:</p>
+                          <p className="text-[#B4C4BA]">
+                            Add{' '}
+                            <code className="font-mono font-bold text-[#F5EFE0]">
+                              {typeof window !== 'undefined' ? window.location.hostname : 'worldwin447.com'}
+                            </code>
+                            , <code className="font-mono font-bold text-[#F5EFE0]">worldwin447.com</code>,{' '}
+                            <code className="font-mono font-bold text-[#F5EFE0]">worldwin447.pk</code>, and{' '}
+                            <code className="font-mono font-bold text-[#F5EFE0]">worldwin447.vercel.app</code> under Authentication →
+                            Settings → Authorized domains.
+                          </p>
+                          <div className="flex items-center gap-3 flex-wrap pt-0.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const host =
+                                  typeof window !== 'undefined' ? window.location.hostname : 'worldwin447.com';
+                                navigator.clipboard?.writeText(host);
+                                setCopiedDomain(true);
+                                setTimeout(() => setCopiedDomain(false), 1800);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-md border border-[#E5C16C]/30 bg-[#0D241C] px-2 py-1 text-[11px] font-bold text-[#F2D37D] cursor-pointer"
+                            >
+                              {copiedDomain ? (
+                                <Check className="w-3 h-3 text-emerald-400" />
+                              ) : (
+                                <Copy className="w-3 h-3" />
+                              )}
+                              <span>{copiedDomain ? 'Domain Copied' : 'Copy Current Domain'}</span>
+                            </button>
+                            <a
+                              href={`https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/authentication/settings`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-[#F2D37D] font-bold underline"
+                            >
+                              <span>Open Authorized Domains</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Bottom Google Sign-In Section */}
+                  <div className="pt-2 space-y-3">
+                    <div className="flex items-center gap-3 text-xs text-[#9AB0A3] font-medium">
+                      <span className="h-px flex-1 bg-[#E5C16C]/20" />
+                      <span>{t('orContinueWith')}</span>
+                      <span className="h-px flex-1 bg-[#E5C16C]/20" />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={loginWithGoogle}
+                      aria-label={t('signInGoogle')}
+                      className="w-full min-h-[46px] rounded-xl border border-[#E5C16C]/30 bg-[#FAF7EE] hover:bg-white text-[#14171A] font-bold text-sm shadow-md active:scale-[0.99] flex items-center justify-center gap-2.5 transition cursor-pointer"
+                    >
+                      <GoogleMark />
+                      <span>{t('signInGoogle')}</span>
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -1228,25 +1230,25 @@ export const SignInGate: React.FC = () => {
       {/* 18+ User Agreement Dialog */}
       {showAgreementModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setShowAgreementModal(false)}
         >
           <div
-            className="w-full max-w-md rounded-2xl border border-[#DFC78E] bg-white p-5 shadow-2xl space-y-3"
+            className="w-full max-w-md rounded-2xl border border-[#E5C16C]/35 bg-gradient-to-b from-[#0E241C] to-[#06140F] p-5 text-[#F5EFE0] shadow-2xl space-y-3"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-[#EDE3CB] pb-2.5">
-              <h3 className="font-bold text-base text-[#231706]">WORLDWIN 18+ User Agreement</h3>
+            <div className="flex items-center justify-between border-b border-[#E5C16C]/20 pb-2.5">
+              <h3 className="font-bold text-base text-[#F2D37D]">WORLDWIN 18+ User Agreement</h3>
               <button
                 type="button"
                 onClick={() => setShowAgreementModal(false)}
                 aria-label="Close User Agreement"
-                className="w-9 h-9 rounded-lg hover:bg-[#FAF8F2] flex items-center justify-center text-[#6E604C] cursor-pointer"
+                className="w-9 h-9 rounded-lg hover:bg-[#133529] flex items-center justify-center text-[#B4C4BA] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="text-xs text-[#544A3D] space-y-2 leading-relaxed">
+            <div className="text-xs text-[#DCE7E0] space-y-2 leading-relaxed">
               <p>1. You must be at least 18 years old to register and participate in WORLDWIN games.</p>
               <p>
                 2. Accounts must be registered with a valid Gmail / Email verification code or Google Sign-In so your
@@ -1263,7 +1265,7 @@ export const SignInGate: React.FC = () => {
                 setAgreedTerms(true);
                 setShowAgreementModal(false);
               }}
-              className="w-full min-h-[44px] rounded-xl bg-gradient-to-b from-[#F5DA8D] via-[#D8A444] to-[#B0781B] border border-[#9C6812]/80 text-[#231706] font-extrabold text-sm hover:brightness-105 cursor-pointer"
+              className="w-full min-h-[44px] rounded-xl bg-gradient-to-b from-[#F6DF98] via-[#D9A744] to-[#AA7418] border border-[#F6DF98]/40 text-[#140E04] font-extrabold text-sm hover:brightness-105 cursor-pointer"
             >
               I Agree (18+)
             </button>

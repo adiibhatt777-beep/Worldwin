@@ -124,7 +124,7 @@
     },
     "WalletTransaction": {
       "title": "WalletTransaction",
-      "description": "Financial transaction for deposits, withdrawals, vault transfers, bonuses, and referral rewards.",
+      "description": "Real-money financial ledger for wallet deposits (1:1 Coins), withdrawals, vault transfers, and admin adjustments.",
       "type": "object",
       "properties": {
         "txId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },

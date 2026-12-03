@@ -1187,7 +1187,7 @@ function pruneOtpStores(now: number) {
 async function deliverVerificationEmail(toEmail: string, code: string): Promise<void> {
   const { resend, smtp } = getEmailProviderConfigs();
   if (!resend && !smtp) {
-    throw new EmailDeliveryError('Email delivery is not configured yet on the server.', { needsConfig: true });
+    throw new EmailDeliveryError('SMTP not configured', { needsConfig: true });
   }
 
   const safeCode = escapeHtml(code);
@@ -1298,9 +1298,30 @@ async function startServer() {
   const app = express();
   app.disable('x-powered-by');
   app.use((req, res, next) => {
+    const reqPath = (req.path || '').toLowerCase();
+    if (
+      reqPath.endsWith('.map') ||
+      reqPath.startsWith('/.git') ||
+      reqPath.startsWith('/.env') ||
+      reqPath.startsWith('/android-apk') ||
+      reqPath === '/package.json' ||
+      reqPath === '/package-lock.json' ||
+      reqPath === '/tsconfig.json' ||
+      reqPath === '/firebase-blueprint.json' ||
+      reqPath === '/firestore.rules' ||
+      reqPath === '/server.ts'
+    ) {
+      res.status(404).end();
+      return;
+    }
+
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Permissions-Policy', 'camera=(), geolocation=()');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+    res.setHeader('Permissions-Policy', 'camera=(), geolocation=(), payment=()');
+    if (process.env.NODE_ENV === 'production') {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
 
     const origin = req.headers.origin;
     if (isAllowedCorsOrigin(origin)) {
@@ -1446,7 +1467,20 @@ async function startServer() {
     return true;
   }
 
-  wss.on('connection', (ws) => {
+  wss.on('connection', (ws, req) => {
+    const wsOrigin = req.headers.origin;
+    if (wsOrigin) {
+      let sameHost = false;
+      try {
+        sameHost = new URL(wsOrigin).host === req.headers.host;
+      } catch {
+        sameHost = false;
+      }
+      if (!sameHost && !isAllowedCorsOrigin(wsOrigin)) {
+        ws.close(1008, 'Unauthorized origin');
+        return;
+      }
+    }
     const connMemberId = crypto.randomUUID().slice(0, 10);
     clientAdminMap.set(ws, false);
     clientMemberIdMap.set(ws, connMemberId);
@@ -1896,7 +1930,7 @@ async function startServer() {
     const cfg = getEmailProviderConfig();
     if (cfg.provider === 'none') {
       res.status(503).json({
-        error: 'Email delivery is not configured yet on the server.',
+        error: 'SMTP not configured',
         needsEmailConfig: true,
       });
       return;

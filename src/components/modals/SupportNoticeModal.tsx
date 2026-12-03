@@ -76,7 +76,7 @@ export const SupportNoticeModal: React.FC<{ initialTab: 'notices' | 'support'; o
         <div className="space-y-3">
           {notices.length === 0 ? (
             <div className="rounded-xl border border-amber-500/20 bg-black/35 p-5 text-center text-xs text-amber-200/65">
-              Welcome to WORLDWIN! Daily Bonus rewards, Fortune Wheel spins, and live Dragon vs Tiger tables are active.
+              Welcome to WORLDWIN! Deposit via Easypaisa, JazzCash, Bank or Universal QR for exact 1:1 Coins and play live tables.
             </div>
           ) : (
             notices.map((n) => (

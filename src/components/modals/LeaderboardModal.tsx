@@ -20,7 +20,7 @@ export const LeaderboardModal: React.FC<{ onClose: () => void }> = ({ onClose })
         <div className="flex items-center gap-1.5 bg-black/45 p-1 rounded-xl border border-amber-500/25">
           {[
             { id: 'totalWon' as const, label: 'Total Winnings' },
-            { id: 'balance' as const, label: 'Top Chips' },
+            { id: 'balance' as const, label: 'Top Coins' },
             { id: 'biggestWin' as const, label: 'Biggest Hit' },
           ].map((tab) => (
             <button
@@ -93,7 +93,7 @@ export const LeaderboardModal: React.FC<{ onClose: () => void }> = ({ onClose })
                 </div>
                 <div className="text-right shrink-0 pl-2">
                   <div className="font-mono-num text-sm font-bold text-amber-300">{formatChips(entry[sortBy] || 0)}</div>
-                  <div className="text-[11px] text-amber-200/60">Chips: {formatChips(entry.balance)}</div>
+                  <div className="text-[11px] text-amber-200/60">Coins: {formatChips(entry.balance)}</div>
                 </div>
               </div>
             );

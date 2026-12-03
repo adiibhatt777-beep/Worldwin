@@ -355,7 +355,7 @@ export class EmailDeliveryError extends Error {
 export async function deliverVerificationEmail(toEmail: string, code: string): Promise<void> {
   const { resend, smtp } = getEmailProviderConfigs();
   if (!resend && !smtp) {
-    throw new EmailDeliveryError('Email delivery is not configured yet on the server.', { needsConfig: true });
+    throw new EmailDeliveryError('SMTP not configured', { needsConfig: true });
   }
 
   const safeCode = escapeHtml(code);

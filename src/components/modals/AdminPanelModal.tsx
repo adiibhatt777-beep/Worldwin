@@ -97,8 +97,6 @@ export const AdminPanelModal: React.FC<{ onClose: () => void }> = ({ onClose }) 
 
   // Settings form state
   const [houseEdge, setHouseEdge] = useState(settings.houseEdgePercent);
-  const [refBonus, setRefBonus] = useState(settings.referralBonusAmount);
-  const [dailyBase, setDailyBase] = useState(settings.dailyBonusBase);
   const [minWdr, setMinWdr] = useState(settings.minWithdrawal);
   const [maintenance, setMaintenance] = useState(settings.maintenanceMode);
   const [marquee, setMarquee] = useState(settings.marqueeText || '');
@@ -613,7 +611,7 @@ export const AdminPanelModal: React.FC<{ onClose: () => void }> = ({ onClose }) 
       {tab === 'requests' && (
         <div className="space-y-4">
           <div className="text-xs text-amber-200/70">
-            Approving a Deposit credits the player&apos;s balance (+ gateway bonus). Rejecting a Withdrawal automatically refunds the held chips to the player.
+            Approving a Deposit credits the exact paid amount 1:1 into the member&apos;s Coin balance. Rejecting a Withdrawal automatically refunds the held Coins to the player.
           </div>
           <div className="space-y-2.5">
             {adminTransactions
@@ -679,7 +677,7 @@ export const AdminPanelModal: React.FC<{ onClose: () => void }> = ({ onClose }) 
         <div className="space-y-4">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <p className="text-xs text-amber-200/75">
-              Configure active payment channels, Universal Bank/Wallet QR code, account numbers, deposit bonus %, and limits.
+              Configure active receiving wallets, Universal Bank/Wallet QR code, account numbers, and 1:1 Coin limits.
             </p>
             <div className="flex items-center gap-2">
               {!gateways.some((g) => g.channel === 'qr' || g.gatewayId === 'universal_qr') && (
@@ -692,10 +690,10 @@ export const AdminPanelModal: React.FC<{ onClose: () => void }> = ({ onClose }) 
                       accountTitle: 'WORLDWIN Universal QR',
                       accountNumber: 'QR-PAY-WORLDWIN',
                       qrCodeData: 'WORLDWIN-UNIVERSAL-QR|PAY-VIA-ANY-BANK-OR-WALLET',
-                      instructions: 'Scan from any Bank App, Raast, Easypaisa, JazzCash, or Wallet and enter TID.',
+                      instructions: 'Scan from any Bank App, Raast, Easypaisa, JazzCash, or Wallet and enter TID (1:1 Coins).',
                       minAmount: 100,
                       maxAmount: 200000,
-                      bonusPercent: 5,
+                      bonusPercent: 0,
                       supportsDeposit: true,
                       supportsWithdrawal: false,
                       enabled: true,
@@ -717,10 +715,10 @@ export const AdminPanelModal: React.FC<{ onClose: () => void }> = ({ onClose }) 
                     accountNumber: 'QR-MERCHANT',
                     qrCodeData: '',
                     qrImageUrl: '',
-                    instructions: 'Scan QR or transfer and submit TID.',
+                    instructions: 'Scan QR or transfer and submit TID (1:1 Coins).',
                     minAmount: 100,
                     maxAmount: 100000,
-                    bonusPercent: 5,
+                    bonusPercent: 0,
                     supportsDeposit: true,
                     supportsWithdrawal: false,
                     enabled: true,
@@ -788,14 +786,12 @@ export const AdminPanelModal: React.FC<{ onClose: () => void }> = ({ onClose }) 
                   />
                 </div>
                 <div>
-                  <label className="block text-amber-200/70 mb-1">Deposit Bonus %</label>
+                  <label className="block text-amber-200/70 mb-1">Conversion Rate</label>
                   <input
-                    type="number"
-                    min={0}
-                    max={200}
-                    value={editingGw.bonusPercent}
-                    onChange={(e) => setEditingGw({ ...editingGw, bonusPercent: Number(e.target.value) || 0 })}
-                    className="w-full rounded-lg border border-amber-500/35 bg-black/50 px-3 py-2 font-mono-num text-amber-100"
+                    type="text"
+                    readOnly
+                    value="1:1 Exact Real Coins"
+                    className="w-full rounded-lg border border-emerald-500/35 bg-emerald-950/30 px-3 py-2 font-mono-num text-emerald-300 font-bold"
                   />
                 </div>
                 <div>
@@ -985,7 +981,7 @@ export const AdminPanelModal: React.FC<{ onClose: () => void }> = ({ onClose }) 
                     </div>
                     <div className="font-mono-num text-amber-100 break-all">{gw.accountTitle} · {gw.accountNumber}</div>
                     <div className="text-amber-200/60">
-                      Limits: {formatChips(gw.minAmount)}–{formatChips(gw.maxAmount)} · Bonus +{gw.bonusPercent}%
+                      Limits: {formatChips(gw.minAmount)}–{formatChips(gw.maxAmount)} · Rate: 1:1 Coins
                     </div>
                   </div>
                   <button
@@ -1045,13 +1041,13 @@ export const AdminPanelModal: React.FC<{ onClose: () => void }> = ({ onClose }) 
                       onClick={() => adminUpdateUser(u.uid, { balance: Math.max(0, u.balance + delta) })}
                       className="px-2.5 py-1.5 rounded-lg bg-emerald-500 text-stone-950 font-bold text-xs cursor-pointer"
                     >
-                      +Chips
+                      +Coins
                     </button>
                     <button
                       onClick={() => adminUpdateUser(u.uid, { balance: Math.max(0, u.balance - delta) })}
                       className="px-2.5 py-1.5 rounded-lg bg-amber-600 text-stone-950 font-bold text-xs cursor-pointer"
                     >
-                      -Chips
+                      -Coins
                     </button>
                     <button
                       onClick={() => adminUpdateUser(u.uid, { vipLevel: Math.min(10, u.vipLevel + 1) })}
@@ -1092,8 +1088,8 @@ export const AdminPanelModal: React.FC<{ onClose: () => void }> = ({ onClose }) 
             e.preventDefault();
             await adminUpdateSettings({
               houseEdgePercent: houseEdge,
-              referralBonusAmount: refBonus,
-              dailyBonusBase: dailyBase,
+              referralBonusAmount: 0,
+              dailyBonusBase: 0,
               minWithdrawal: minWdr,
               maintenanceMode: maintenance,
               marqueeText: marquee,
@@ -1102,7 +1098,7 @@ export const AdminPanelModal: React.FC<{ onClose: () => void }> = ({ onClose }) 
           }}
           className="space-y-4"
         >
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <div>
               <label className="block text-amber-200/75 mb-1">House Edge %</label>
               <input
@@ -1112,26 +1108,6 @@ export const AdminPanelModal: React.FC<{ onClose: () => void }> = ({ onClose }) 
                 max={25}
                 value={houseEdge}
                 onChange={(e) => setHouseEdge(Number(e.target.value) || 0)}
-                className="w-full rounded-xl border border-amber-500/35 bg-black/50 px-3 py-2 font-mono-num text-amber-100"
-              />
-            </div>
-            <div>
-              <label className="block text-amber-200/75 mb-1">Referral Bonus</label>
-              <input
-                type="number"
-                min={0}
-                value={refBonus}
-                onChange={(e) => setRefBonus(Number(e.target.value) || 0)}
-                className="w-full rounded-xl border border-amber-500/35 bg-black/50 px-3 py-2 font-mono-num text-amber-100"
-              />
-            </div>
-            <div>
-              <label className="block text-amber-200/75 mb-1">Daily Bonus Base</label>
-              <input
-                type="number"
-                min={0}
-                value={dailyBase}
-                onChange={(e) => setDailyBase(Number(e.target.value) || 0)}
                 className="w-full rounded-xl border border-amber-500/35 bg-black/50 px-3 py-2 font-mono-num text-amber-100"
               />
             </div>

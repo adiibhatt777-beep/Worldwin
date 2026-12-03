@@ -4,6 +4,7 @@ import { useCasino } from '../../context/CasinoContext';
 import { useTranslator } from '../../i18n/translations';
 import { formatChips } from '../../utils/crypto';
 import { casinoSound } from '../../utils/sound';
+import { drawPakistanFlagBackdrop, drawPakistaniJet } from '../../utils/pakistanAviatorCanvas';
 import { GameLivePanel } from './GameLivePanel';
 
 const AVIATOR_CHIPS = [10, 20, 50, 100, 500, 1000];
@@ -122,23 +123,21 @@ export const AviatorGame: React.FC = () => {
     const h = canvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    // Subtle radar grid
-    ctx.strokeStyle = 'rgba(245, 158, 11, 0.1)';
-    ctx.lineWidth = 1;
-    for (let x = 40; x < w; x += 60) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, h);
-      ctx.stroke();
-    }
-    for (let y = 30; y < h; y += 45) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(w, y);
-      ctx.stroke();
-    }
+    // Draw Pakistan Flag background + subtle radar grid
+    drawPakistanFlagBackdrop(ctx, w, h);
 
-    if (phase === 'betting') return;
+    if (phase === 'betting') {
+      // Runway line + Pakistani fighter jet ready for takeoff
+      ctx.strokeStyle = 'rgba(229, 193, 108, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(24, h - 24);
+      ctx.lineTo(w - 30, h - 24);
+      ctx.stroke();
+
+      drawPakistaniJet(ctx, 74, h - 34, 1.15, -0.06);
+      return;
+    }
 
     const progress = Math.min(1, Math.log(Math.max(1, multiplier)) / Math.log(12));
     const endX = 36 + progress * (w - 92);
@@ -150,11 +149,11 @@ export const AviatorGame: React.FC = () => {
     // Area fill under trajectory
     const grad = ctx.createLinearGradient(0, endY, 0, h);
     if (phase === 'crashed') {
-      grad.addColorStop(0, 'rgba(220, 38, 38, 0.35)');
-      grad.addColorStop(1, 'rgba(220, 38, 38, 0.02)');
+      grad.addColorStop(0, 'rgba(220, 38, 38, 0.42)');
+      grad.addColorStop(1, 'rgba(220, 38, 38, 0.04)');
     } else {
-      grad.addColorStop(0, 'rgba(245, 158, 11, 0.38)');
-      grad.addColorStop(1, 'rgba(225, 29, 72, 0.03)');
+      grad.addColorStop(0, 'rgba(242, 211, 125, 0.42)');
+      grad.addColorStop(1, 'rgba(16, 185, 129, 0.06)');
     }
 
     ctx.beginPath();
@@ -169,29 +168,13 @@ export const AviatorGame: React.FC = () => {
     ctx.beginPath();
     ctx.moveTo(24, h - 24);
     ctx.quadraticCurveTo(cpX, cpY, endX, endY);
-    ctx.strokeStyle = phase === 'crashed' ? '#EF4444' : '#FBBF24';
+    ctx.strokeStyle = phase === 'crashed' ? '#EF4444' : '#F2D37D';
     ctx.lineWidth = 4;
     ctx.stroke();
 
-    // Jet / Plane icon at curve tip (unless crashed away)
+    // Pakistani Fighter Jet at curve tip during flight
     if (phase === 'flying') {
-      ctx.save();
-      ctx.translate(endX, endY);
-      ctx.rotate(-0.35);
-      ctx.fillStyle = '#EF4444';
-      ctx.strokeStyle = '#FEF3C7';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(-14, 4);
-      ctx.lineTo(18, -3);
-      ctx.lineTo(12, 7);
-      ctx.lineTo(-2, 7);
-      ctx.lineTo(3, 14);
-      ctx.lineTo(-4, 14);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
+      drawPakistaniJet(ctx, endX, endY, 1.25, -0.36);
     }
   }, [phase, multiplier]);
 
@@ -220,10 +203,10 @@ export const AviatorGame: React.FC = () => {
   return (
     <div className="flex flex-col gap-4">
       {/* Recent Multipliers Strip */}
-      <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-500/25 bg-[#1B0908]/90 px-4 py-2.5 overflow-x-auto">
+      <div className="flex items-center justify-between gap-3 rounded-xl border border-[#E5C16C]/25 bg-[#0B2019]/95 px-4 py-2.5 overflow-x-auto">
         <div className="flex items-center gap-2 shrink-0">
-          <TrendingUp className="w-4 h-4 text-rose-400" />
-          <span className="text-xs font-semibold text-amber-200 uppercase tracking-wider">Recent Flights</span>
+          <TrendingUp className="w-4 h-4 text-emerald-400" />
+          <span className="text-xs font-semibold text-[#F2D37D] uppercase tracking-wider">Recent Flights</span>
         </div>
         <div className="flex items-center gap-1.5">
           {history.map((m, idx) => (
@@ -231,9 +214,9 @@ export const AviatorGame: React.FC = () => {
               key={idx}
               className={`px-2.5 py-0.5 rounded-md font-mono-num text-[11px] font-bold shrink-0 ${
                 m >= 5
-                  ? 'bg-amber-500 text-stone-950'
+                  ? 'bg-gradient-to-b from-[#F6DF98] to-[#D9A744] text-[#140E04]'
                   : m >= 2
-                    ? 'bg-emerald-600/80 text-white'
+                    ? 'bg-emerald-600 text-white'
                     : 'bg-rose-900/80 text-rose-200 border border-rose-500/40'
               }`}
             >
@@ -243,8 +226,8 @@ export const AviatorGame: React.FC = () => {
         </div>
       </div>
 
-      {/* Main Flight Radar Arena */}
-      <div className="relative rounded-2xl border border-amber-500/35 bg-[radial-gradient(ellipse_at_bottom_left,#3B0A16_0%,#19060B_58%,#0D0406_100%)] overflow-hidden shadow-2xl min-h-[280px] sm:min-h-[340px] flex flex-col justify-between">
+      {/* Main Flight Radar Arena (Pakistan Flag Backdrop + Pakistani Jet) */}
+      <div className="relative rounded-2xl border border-[#E5C16C]/35 bg-[#012B12] overflow-hidden shadow-2xl min-h-[280px] sm:min-h-[340px] flex flex-col justify-between">
         <canvas ref={canvasRef} width={760} height={320} className="w-full h-[270px] sm:h-[330px] block" />
 
         {/* Center Multiplier & Phase Overlay */}
@@ -300,12 +283,12 @@ export const AviatorGame: React.FC = () => {
       </div>
 
       {/* Betting & Cash Out Controls */}
-      <div className="rounded-2xl border border-amber-500/25 bg-[#1B0908]/95 p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+      <div className="rounded-2xl border border-[#E5C16C]/25 bg-[#0B2019]/95 p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
         {/* Stake Selector (Min 10 Coins) */}
         <div className="lg:col-span-5 space-y-2.5">
           <div className="flex items-center justify-between text-xs">
-            <span className="font-bold text-amber-200">Bet Amount (Min 10 Coins)</span>
-            <span className="font-mono-num text-amber-300 font-bold">Balance: {formatChips(activeBalance)}</span>
+            <span className="font-bold text-[#F5EFE0]">Bet Amount (Min 10 Coins)</span>
+            <span className="font-mono-num text-[#F2D37D] font-bold">Balance: {formatChips(activeBalance)}</span>
           </div>
           <div className="flex items-center gap-2">
             <input

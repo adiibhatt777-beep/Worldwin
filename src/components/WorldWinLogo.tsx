@@ -256,44 +256,44 @@ export const WorldWinLogo: React.FC<WorldWinLogoProps> = ({
         />
       ) : (
         <div
-          className={`${iconDims} shrink-0 rounded-2xl border border-amber-400/65 bg-gradient-to-b from-[#3A0C12] via-[#1C0608] to-[#0C0304] p-1 shadow-[0_6px_22px_rgba(245,158,11,0.28)] flex items-center justify-center`}
+          className={`${iconDims} shrink-0 rounded-xl border border-[#E5C16C]/50 bg-gradient-to-b from-[#133529] via-[#0B2019] to-[#05110D] p-1 shadow-[0_6px_20px_rgba(0,0,0,0.45)] flex items-center justify-center`}
         >
           <svg viewBox="0 0 128 128" className="w-full h-full" aria-hidden="true">
             <defs>
               <radialGradient id={gradBg} cx="50%" cy="35%" r="72%">
-                <stop offset="0%" stopColor="#420E14" />
-                <stop offset="100%" stopColor="#120406" />
+                <stop offset="0%" stopColor="#143A2C" />
+                <stop offset="100%" stopColor="#05110D" />
               </radialGradient>
               <linearGradient id={gradGold} x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#FEF3C7" />
-                <stop offset="40%" stopColor="#FBBF24" />
-                <stop offset="80%" stopColor="#D97706" />
-                <stop offset="100%" stopColor="#92400E" />
+                <stop offset="0%" stopColor="#FFF7D6" />
+                <stop offset="40%" stopColor="#F2CE74" />
+                <stop offset="80%" stopColor="#C89328" />
+                <stop offset="100%" stopColor="#7C530D" />
               </linearGradient>
               <linearGradient id={gradGoldBright} x1="0%" y1="0%" x2="0%" y2="100%">
                 <stop offset="0%" stopColor="#FFFBEB" />
-                <stop offset="45%" stopColor="#FCD34D" />
-                <stop offset="100%" stopColor="#B45309" />
+                <stop offset="45%" stopColor="#F6DC93" />
+                <stop offset="100%" stopColor="#AD7719" />
               </linearGradient>
             </defs>
             <circle cx="64" cy="64" r="59" fill={`url(#${gradBg})`} stroke={`url(#${gradGold})`} strokeWidth="4" />
-            <circle cx="64" cy="64" r="53" fill="none" stroke="#F59E0B" strokeOpacity="0.3" strokeWidth="1" />
+            <circle cx="64" cy="64" r="53" fill="none" stroke="#E5C16C" strokeOpacity="0.3" strokeWidth="1" />
             <path
               d="M37 49 L43 27 L55 37 L64 21 L73 37 L85 27 L91 49 Z"
               fill={`url(#${gradGoldBright})`}
-              stroke="#78350F"
+              stroke="#6B4408"
               strokeWidth="1.5"
               strokeLinejoin="round"
             />
             <rect x="37" y="50" width="54" height="5.5" rx="2.5" fill={`url(#${gradGold})`} />
             <circle cx="43" cy="25" r="2.8" fill="#FEF3C7" />
-            <circle cx="64" cy="19.5" r="3.5" fill="#EF4444" stroke="#FEF3C7" strokeWidth="1.2" />
+            <circle cx="64" cy="19.5" r="3.5" fill="#10B981" stroke="#FEF3C7" strokeWidth="1.2" />
             <circle cx="85" cy="25" r="2.8" fill="#FEF3C7" />
-            <polygon points="64,34 68,40 64,46 60,40" fill="#DC2626" />
+            <polygon points="64,34 68,40 64,46 60,40" fill="#10B981" />
             <path
               d="M29 61 L41 61 L50 89 L60 64 L68 64 L78 89 L87 61 L99 61 L84 103 L73 103 L64 81 L55 103 L44 103 Z"
               fill={`url(#${gradGoldBright})`}
-              stroke="#78350F"
+              stroke="#6B4408"
               strokeWidth="1.6"
               strokeLinejoin="round"
             />
@@ -308,7 +308,7 @@ export const WorldWinLogo: React.FC<WorldWinLogoProps> = ({
             className={`font-display ${titleClass} font-extrabold tracking-[0.14em] ${
               theme === 'light'
                 ? ''
-                : 'bg-gradient-to-b from-amber-100 via-amber-300 to-amber-500 bg-clip-text text-transparent drop-shadow'
+                : 'bg-gradient-to-b from-[#FFF7DF] via-[#F2D37D] to-[#C89328] bg-clip-text text-transparent drop-shadow'
             }`}
           >
             WORLDWIN
@@ -316,7 +316,7 @@ export const WorldWinLogo: React.FC<WorldWinLogoProps> = ({
           {subtitle && (
             <div
               className={`text-[11px] sm:text-xs font-semibold tracking-wide ${
-                theme === 'light' ? 'text-[#9A6816]' : 'text-amber-200/80'
+                theme === 'light' ? 'text-[#E5C16C]/90' : 'text-[#9ED3BA]'
               }`}
             >
               {subtitle}

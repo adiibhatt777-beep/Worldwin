@@ -3,15 +3,22 @@
 @layer base {
   :root {
     --font-display: 'Cinzel', Georgia, serif;
-    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-sans: 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, monospace;
   }
 
   body {
     font-family: var(--font-sans);
-    background-color: #faf8f2;
-    color: #1d1710;
+    background-color: #06130f;
+    color: #f5efe0;
     overflow-x: hidden;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    text-wrap: balance;
   }
 }
 
@@ -28,23 +35,23 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Custom casino scrollbar */
+/* Custom emerald salon scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: rgba(18, 6, 5, 0.7);
+  background: rgba(6, 19, 15, 0.9);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(217, 119, 6, 0.45);
+  background: rgba(217, 167, 68, 0.35);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(245, 158, 11, 0.75);
+  background: rgba(229, 193, 108, 0.65);
 }
 
 @keyframes marquee {
@@ -59,7 +66,7 @@
 .animate-marquee {
   display: inline-block;
   white-space: nowrap;
-  animation: marquee 24s linear infinite;
+  animation: marquee 26s linear infinite;
 }
 
 .animate-marquee:hover {
@@ -75,4 +82,3 @@
     animation: none;
   }
 }
-

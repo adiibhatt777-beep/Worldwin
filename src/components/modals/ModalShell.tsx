@@ -12,14 +12,14 @@ export const ModalShell: React.FC<{
       <div
         className={`w-full ${
           wide ? 'max-w-5xl' : 'max-w-2xl'
-        } max-h-[90vh] flex flex-col rounded-2xl border border-amber-500/40 bg-gradient-to-b from-[#2A0E0C] to-[#140706] text-amber-50 shadow-[0_0_50px_rgba(0,0,0,0.9)] overflow-hidden`}
+        } max-h-[90vh] flex flex-col rounded-2xl border border-[#E5C16C]/35 bg-gradient-to-b from-[#0E241C] to-[#06140F] text-[#F5EFE0] shadow-[0_24px_64px_rgba(0,0,0,0.85)] overflow-hidden`}
       >
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-amber-500/25 bg-black/30 shrink-0">
-          <h2 className="font-display text-base sm:text-lg font-bold text-amber-300 tracking-wide truncate">{title}</h2>
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#E5C16C]/20 bg-[#05100C]/65 shrink-0">
+          <h2 className="font-display text-base sm:text-lg font-bold text-[#F2D37D] tracking-wide truncate">{title}</h2>
           <button
             onClick={onClose}
             aria-label="Close"
-            className="w-9 h-9 rounded-xl border border-amber-500/30 bg-black/40 flex items-center justify-center text-amber-200 hover:bg-amber-500/20 transition cursor-pointer shrink-0"
+            className="w-9 h-9 rounded-xl border border-[#E5C16C]/25 bg-[#081913] flex items-center justify-center text-[#F2D37D] hover:bg-[#133529] hover:border-[#E5C16C]/55 transition cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>

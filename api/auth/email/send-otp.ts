@@ -39,7 +39,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   const cfg = getEmailProviderConfig();
   if (cfg.provider === 'none') {
     sendJson(res, 503, {
-      error: 'Email delivery is not configured yet on the server.',
+      error: 'SMTP not configured',
       needsEmailConfig: true,
     });
     return;
