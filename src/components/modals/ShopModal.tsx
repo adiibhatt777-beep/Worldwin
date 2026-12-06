@@ -25,7 +25,12 @@ export const ShopModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const recentDeposits = myTransactions.filter((tx) => tx.type === 'deposit').slice(0, 6);
 
   const hasQrOption = Boolean(
-    selectedGw && (selectedGw.channel === 'qr' || selectedGw.qrCodeData || selectedGw.qrImageUrl)
+    selectedGw &&
+      (selectedGw.channel === 'qr' ||
+        selectedGw.channel === 'easypaisa' ||
+        selectedGw.channel === 'jazzcash' ||
+        selectedGw.qrCodeData ||
+        selectedGw.qrImageUrl)
   );
 
   useEffect(() => {
@@ -37,7 +42,7 @@ export const ShopModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     resolveQrRenderSrc({
       qrCodeData: selectedGw.qrCodeData,
       qrImageUrl: selectedGw.qrImageUrl,
-      fallbackPayload: `${selectedGw.accountTitle}|${selectedGw.accountNumber}`,
+      fallbackPayload: `${selectedGw.channel.toUpperCase()}|${selectedGw.accountTitle}|${selectedGw.accountNumber}`,
     })
       .then((src) => {
         if (!cancelled) setQrSrc(src);
@@ -121,9 +126,11 @@ export const ShopModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
               >
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-xs font-bold text-amber-100 truncate flex items-center gap-1">
-                    {(gw.channel === 'qr' || gw.qrCodeData || gw.qrImageUrl) && (
-                      <QrCode className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    )}
+                    {(gw.channel === 'qr' ||
+                      gw.channel === 'easypaisa' ||
+                      gw.channel === 'jazzcash' ||
+                      gw.qrCodeData ||
+                      gw.qrImageUrl) && <QrCode className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
                     <span className="truncate">{gw.name}</span>
                   </span>
                   <span className="text-[10px] font-mono-num font-bold text-emerald-400 shrink-0">1:1</span>
@@ -169,10 +176,28 @@ export const ShopModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                 <div className="space-y-2 text-xs text-center sm:text-left">
                   <div className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/40 px-2.5 py-1 text-[11px] font-bold text-emerald-300">
                     <QrCode className="w-3.5 h-3.5" />
-                    <span>Universal Bank & Wallet QR</span>
+                    <span>
+                      {selectedGw.channel === 'easypaisa'
+                        ? 'Easypaisa QR Code'
+                        : selectedGw.channel === 'jazzcash'
+                          ? 'JazzCash QR Code'
+                          : 'Universal Bank & Wallet QR'}
+                    </span>
                   </div>
                   <p className="text-amber-100/85 leading-relaxed">
-                    Scan from <strong>any Bank App, Raast, Easypaisa, JazzCash, UPI, or Wallet</strong> to deposit directly, then enter your Transaction Ref / TID below.
+                    {selectedGw.channel === 'easypaisa' ? (
+                      <>
+                        Scan this QR code in your <strong>Easypaisa App</strong> (or save QR &amp; scan from gallery) to pay directly, then enter your Transaction Ref / TID below.
+                      </>
+                    ) : selectedGw.channel === 'jazzcash' ? (
+                      <>
+                        Scan this QR code in your <strong>JazzCash App</strong> (or save QR &amp; scan from gallery) to pay directly, then enter your Transaction Ref / TID below.
+                      </>
+                    ) : (
+                      <>
+                        Scan from <strong>any Bank App, Raast, Easypaisa, JazzCash, UPI, or Wallet</strong> to deposit directly, then enter your Transaction Ref / TID below.
+                      </>
+                    )}
                   </p>
                   <div className="flex items-center justify-center sm:justify-start gap-2">
                     <a

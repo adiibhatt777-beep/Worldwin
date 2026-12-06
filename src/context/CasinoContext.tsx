@@ -158,11 +158,12 @@ const DEFAULT_SETTINGS: CasinoSettings = {
 const DEFAULT_GATEWAYS: PaymentGateway[] = [
   {
     gatewayId: 'easypaisa',
-    name: 'Easypaisa Mobile',
+    name: 'Easypaisa Mobile + QR',
     channel: 'easypaisa',
     accountTitle: 'WORLDWIN Merchant',
     accountNumber: '0345-0000000',
-    instructions: 'Send exact real-money amount to Easypaisa account and submit Transaction ID (TID) to receive 1:1 Coins.',
+    qrCodeData: 'EASYPAISA-QR|WORLDWIN Merchant|0345-0000000',
+    instructions: 'Scan Easypaisa QR or send exact real-money amount to Easypaisa account and submit TID (1:1 Coins).',
     minAmount: 100,
     maxAmount: 100000,
     bonusPercent: 0,
@@ -171,17 +172,48 @@ const DEFAULT_GATEWAYS: PaymentGateway[] = [
     enabled: true,
   },
   {
+    gatewayId: 'easypaisa_qr',
+    name: 'Easypaisa QR Code',
+    channel: 'easypaisa',
+    accountTitle: 'WORLDWIN Easypaisa QR',
+    accountNumber: '0345-0000000',
+    qrCodeData: 'EASYPAISA-QR|WORLDWIN Easypaisa QR|0345-0000000',
+    instructions: 'Scan this QR directly in Easypaisa App, pay exact amount, and submit TID for 1:1 Coins.',
+    minAmount: 100,
+    maxAmount: 100000,
+    bonusPercent: 0,
+    supportsDeposit: true,
+    supportsWithdrawal: false,
+    enabled: true,
+  },
+  {
     gatewayId: 'jazzcash',
-    name: 'JazzCash Wallet',
+    name: 'JazzCash Wallet + QR',
     channel: 'jazzcash',
     accountTitle: 'WORLDWIN Merchant',
     accountNumber: '0300-0000000',
-    instructions: 'Transfer via JazzCash App and enter TID reference to convert 1:1 into Coins.',
+    qrCodeData: 'JAZZCASH-QR|WORLDWIN Merchant|0300-0000000',
+    instructions: 'Scan JazzCash QR or transfer via JazzCash App and enter TID reference for 1:1 Coins.',
     minAmount: 100,
     maxAmount: 100000,
     bonusPercent: 0,
     supportsDeposit: true,
     supportsWithdrawal: true,
+    enabled: true,
+  },
+  {
+    gatewayId: 'jazzcash_qr',
+    name: 'JazzCash QR Code',
+    channel: 'jazzcash',
+    accountTitle: 'WORLDWIN JazzCash QR',
+    accountNumber: '0300-0000000',
+    qrCodeData: 'JAZZCASH-QR|WORLDWIN JazzCash QR|0300-0000000',
+    instructions: 'Scan this QR directly in JazzCash App, pay exact amount, and submit TID for 1:1 Coins.',
+    minAmount: 100,
+    maxAmount: 100000,
+    bonusPercent: 0,
+    supportsDeposit: true,
+    supportsWithdrawal: false,
     enabled: true,
   },
   {
@@ -640,6 +672,37 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             });
           });
           await batch.commit();
+        } else {
+          const existingMap = new Map(gwSnap.docs.map((d) => [d.id, d.data() as PaymentGateway]));
+          const batch = writeBatch(db);
+          let hasAdditions = false;
+          ['universal_qr', 'easypaisa_qr', 'jazzcash_qr'].forEach((qrId) => {
+            if (!existingMap.has(qrId)) {
+              const template = DEFAULT_GATEWAYS.find((g) => g.gatewayId === qrId);
+              if (template) {
+                const parentGw =
+                  qrId === 'easypaisa_qr'
+                    ? existingMap.get('easypaisa')
+                    : qrId === 'jazzcash_qr'
+                      ? existingMap.get('jazzcash')
+                      : undefined;
+                const mergedTitle = parentGw?.accountTitle || template.accountTitle;
+                const mergedNumber = parentGw?.accountNumber || template.accountNumber;
+                const prefix = qrId === 'easypaisa_qr' ? 'EASYPAISA-QR' : qrId === 'jazzcash_qr' ? 'JAZZCASH-QR' : 'WORLDWIN-UNIVERSAL-QR';
+                batch.set(doc(db, 'gateways', qrId), {
+                  ...template,
+                  accountTitle: mergedTitle,
+                  accountNumber: mergedNumber,
+                  qrCodeData: `${prefix}|${mergedTitle}|${mergedNumber}`,
+                  updatedAt: serverTimestamp(),
+                });
+                hasAdditions = true;
+              }
+            }
+          });
+          if (hasAdditions) {
+            await batch.commit();
+          }
         }
 
         const noticeSnap = await getDocs(collection(db, 'notices'));
@@ -1667,13 +1730,13 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     let reconnectTimer: number | null = null;
     let retryDelayMs = 1500;
 
-    // 200ms local wall-clock auto-play loop whenever WebSocket stream is offline
+    // 100ms fast local wall-clock auto-play loop whenever WebSocket stream is offline
     const fallbackTickTimer = window.setInterval(() => {
       if (closed) return;
       if (Date.now() - lastWsStateAtRef.current > 1500) {
         setLiveState(computeDeterministicLiveSnapshot(Date.now()));
       }
-    }, 200);
+    }, 100);
 
     const hasExplicitRemoteLiveServer = Boolean(
       (typeof import.meta !== 'undefined' && import.meta.env?.VITE_WS_URL?.trim()) ||

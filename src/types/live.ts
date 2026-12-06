@@ -23,15 +23,15 @@ export interface RoomVoiceMember {
 export interface PublicTigerDragonState {
   roundId: string;
   roundNumber: number;
-  elapsed: number; // 0..30
-  duration: number; // 30
-  betCloseAt: number; // 20
-  revealAt: number; // 25
+  elapsed: number; // 0..20
+  duration: number; // 20
+  betCloseAt: number; // 13
+  revealAt: number; // 16
   phase: TigerDragonPhase;
   mode: ControlMode;
-  tigerCard: LiveCard | null; // null until elapsed >= 25
-  dragonCard: LiveCard | null; // null until elapsed >= 25
-  winner: TigerDragonWinner | null; // null until elapsed >= 25
+  tigerCard: LiveCard | null; // null until elapsed >= 16
+  dragonCard: LiveCard | null; // null until elapsed >= 16
+  winner: TigerDragonWinner | null; // null until elapsed >= 16
   history: TigerDragonWinner[];
 }
 
@@ -50,12 +50,12 @@ export interface AdminTigerDragonPreview {
   label?: string;
   roundId: string;
   elapsed: number;
-  earlyRevealReady: boolean; // true when elapsed >= 8
+  earlyRevealReady: boolean; // true when elapsed >= 5
   mode: ControlMode;
   manualWinner: TigerDragonWinner | null;
-  tigerCard: LiveCard | null; // shown to Admin at elapsed >= 8
-  dragonCard: LiveCard | null; // shown to Admin at elapsed >= 8
-  winner: TigerDragonWinner | null; // shown to Admin at elapsed >= 8
+  tigerCard: LiveCard | null; // shown to Admin at elapsed >= 5
+  dragonCard: LiveCard | null; // shown to Admin at elapsed >= 5
+  winner: TigerDragonWinner | null; // shown to Admin at elapsed >= 5
 }
 
 export type AviatorPhase = 'betting' | 'flying' | 'crashed';

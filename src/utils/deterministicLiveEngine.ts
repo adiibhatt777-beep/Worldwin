@@ -50,7 +50,7 @@ function winnerFromCards(t: LiveCard, d: LiveCard): TigerDragonWinner {
   return 'tie';
 }
 
-// --- Tiger Dragon (30s synchronized loop for Table 1 & Table 2) ---
+// --- Tiger Dragon (20s synchronized loop for Table 1 & Table 2) ---
 const TD_META: Record<
   TigerDragonTableId,
   { label: string; minBet: number; maxBet: number; maxPlayers: number; offsetMs: number }
@@ -67,7 +67,7 @@ const TD_META: Record<
     minBet: 100,
     maxBet: 100000,
     maxPlayers: 25,
-    offsetMs: 12000,
+    offsetMs: 8000,
   },
 };
 
@@ -88,16 +88,16 @@ function computeTdRoundOutcome(tableId: TigerDragonTableId, roundNum: number): {
 
 function buildTdTableState(tableId: TigerDragonTableId, nowMs: number): PublicTigerDragonTableState {
   const meta = TD_META[tableId];
-  const cycleMs = 30000;
+  const cycleMs = 20000;
   const shiftedMs = Math.max(0, nowMs - BASE_EPOCH_MS + meta.offsetMs);
   const roundNumber = Math.floor(shiftedMs / cycleMs) + 1;
   const elapsed = Number(((shiftedMs % cycleMs) / 1000).toFixed(2));
   const phase: PublicTigerDragonTableState['phase'] =
-    elapsed >= 25 ? 'reveal' : elapsed >= 20 ? 'bet_closed' : 'betting';
+    elapsed >= 16 ? 'reveal' : elapsed >= 13 ? 'bet_closed' : 'betting';
 
   const currentOutcome = computeTdRoundOutcome(tableId, roundNumber);
   const history: TigerDragonWinner[] = [];
-  const latestCompleted = elapsed >= 25 ? roundNumber : roundNumber - 1;
+  const latestCompleted = elapsed >= 16 ? roundNumber : roundNumber - 1;
   for (let i = 0; i < 12; i++) {
     const r = latestCompleted - i;
     if (r >= 1) {
@@ -116,9 +116,9 @@ function buildTdTableState(tableId: TigerDragonTableId, nowMs: number): PublicTi
     roundId: `${tableId}_td_${roundNumber}`,
     roundNumber,
     elapsed,
-    duration: 30,
-    betCloseAt: 20,
-    revealAt: 25,
+    duration: 20,
+    betCloseAt: 13,
+    revealAt: 16,
     phase,
     mode: 'auto',
     tigerCard: phase === 'reveal' ? currentOutcome.tigerCard : null,
@@ -128,10 +128,10 @@ function buildTdTableState(tableId: TigerDragonTableId, nowMs: number): PublicTi
   };
 }
 
-// --- Aviator (Deterministic 64-round super-cycle synced to UTC clock) ---
-const AV_BET_SEC = 7;
-const AV_CRASH_SEC = 3.5;
-const AV_GROWTH_RATE = 0.095;
+// --- Aviator (Fast Deterministic 64-round super-cycle synced to UTC clock) ---
+const AV_BET_SEC = 4.5;
+const AV_CRASH_SEC = 2.5;
+const AV_GROWTH_RATE = 0.145;
 const AV_SLOTS = 64;
 
 interface AviatorSlot {
@@ -211,17 +211,17 @@ function buildAviatorState(nowMs: number): PublicAviatorState {
   };
 }
 
-// --- 9 Synchronized Auto Tables ---
+// --- 9 Fast Synchronized Auto Tables ---
 const AUTO_TABLE_CONFIGS: Record<AutoTableId, { betDuration: number; revealDuration: number; offsetSec: number }> = {
-  andar_bahar: { betDuration: 16, revealDuration: 6, offsetSec: 2 },
-  seven_up_down: { betDuration: 14, revealDuration: 4, offsetSec: 5 },
-  roulette: { betDuration: 17, revealDuration: 5, offsetSec: 3 },
-  car_roulette: { betDuration: 14, revealDuration: 4, offsetSec: 7 },
-  zoo_roulette: { betDuration: 14, revealDuration: 4, offsetSec: 1 },
-  fruit_line: { betDuration: 12, revealDuration: 4, offsetSec: 4 },
-  one_of_three: { betDuration: 12, revealDuration: 4, offsetSec: 6 },
-  rps: { betDuration: 12, revealDuration: 4, offsetSec: 8 },
-  mines: { betDuration: 14, revealDuration: 5, offsetSec: 9 },
+  andar_bahar: { betDuration: 10, revealDuration: 4, offsetSec: 2 },
+  seven_up_down: { betDuration: 8, revealDuration: 3, offsetSec: 4 },
+  roulette: { betDuration: 10, revealDuration: 3, offsetSec: 3 },
+  car_roulette: { betDuration: 8, revealDuration: 3, offsetSec: 5 },
+  zoo_roulette: { betDuration: 8, revealDuration: 3, offsetSec: 1 },
+  fruit_line: { betDuration: 7, revealDuration: 3, offsetSec: 3 },
+  one_of_three: { betDuration: 7, revealDuration: 3, offsetSec: 4 },
+  rps: { betDuration: 7, revealDuration: 3, offsetSec: 6 },
+  mines: { betDuration: 8, revealDuration: 3, offsetSec: 7 },
 };
 
 function computeTableOutcome(

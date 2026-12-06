@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { execFile } from 'child_process';
 import crypto from 'crypto';
 import fs from 'fs';
 import http from 'http';
@@ -216,7 +217,7 @@ const TD_TABLE_CONFIGS: Record<
     minBet: 100,
     maxBet: 100000,
     maxPlayers: 25,
-    offsetMs: 12000,
+    offsetMs: 8000,
   },
 };
 
@@ -232,11 +233,11 @@ interface TdInternalTableState {
 }
 
 class LiveCasinoEngine {
-  // 1. Dragon vs Tiger Two Group Tables (Each strict 30s synchronized round)
-  // 0..20s betting | 8s early reveal to Admin | 20..25s bet locked | 25..30s reveal to ALL
+  // 1. Dragon vs Tiger Two Group Tables (Each strict 20s synchronized round)
+  // 0..13s betting | 5s early reveal to Admin | 13..16s bet locked | 16..20s reveal to ALL
   private tdTables = new Map<TigerDragonTableId, TdInternalTableState>();
 
-  // 2. Aviator (8s betting -> live flying -> 4s crashed)
+  // 2. Aviator (4.5s fast betting -> rapid flying curve -> 2.5s crashed)
   private avRoundNumber = 1;
   private avPhase: 'betting' | 'flying' | 'crashed' = 'betting';
   private avPhaseStartedAt = Date.now();
@@ -248,20 +249,20 @@ class LiveCasinoEngine {
   private avCurrentMult = 1.0;
   private avHistory: number[] = [2.41, 1.32, 5.8, 1.08, 3.15, 1.94, 8.4, 1.45];
 
-  // 3. Synchronized Auto Tables (Andar Bahar, 7 Up Down, Roulette, Car, Zoo, Fruit Line, One of Three, RPS)
+  // 3. Fast Synchronized Auto Tables (Andar Bahar, 7 Up Down, Roulette, Car, Zoo, Fruit Line, One of Three, RPS, Mines)
   private tableConfigs: Record<
     AutoTableId,
     { betDuration: number; revealDuration: number; defaultHistory: string[] }
   > = {
-    andar_bahar: { betDuration: 16, revealDuration: 6, defaultHistory: ['andar', 'bahar', 'andar', 'andar'] },
-    seven_up_down: { betDuration: 14, revealDuration: 4, defaultHistory: ['up', 'down', 'seven', 'up'] },
-    roulette: { betDuration: 17, revealDuration: 5, defaultHistory: ['17', '32', '0', '8', '23'] },
-    car_roulette: { betDuration: 14, revealDuration: 4, defaultHistory: ['bmw', 'audi', 'ferrari', 'vw'] },
-    zoo_roulette: { betDuration: 14, revealDuration: 4, defaultHistory: ['panda', 'lion', 'monkey', 'eagle'] },
-    fruit_line: { betDuration: 12, revealDuration: 4, defaultHistory: ['WIN', 'MISS', '777', 'WIN'] },
-    one_of_three: { betDuration: 12, revealDuration: 4, defaultHistory: ['#1', '#3', '#2', '#1'] },
-    rps: { betDuration: 12, revealDuration: 4, defaultHistory: ['rock', 'paper', 'scissors'] },
-    mines: { betDuration: 14, revealDuration: 5, defaultHistory: ['1.84x', 'BOOM', '2.52x', '1.46x'] },
+    andar_bahar: { betDuration: 10, revealDuration: 4, defaultHistory: ['andar', 'bahar', 'andar', 'andar'] },
+    seven_up_down: { betDuration: 8, revealDuration: 3, defaultHistory: ['up', 'down', 'seven', 'up'] },
+    roulette: { betDuration: 10, revealDuration: 3, defaultHistory: ['17', '32', '0', '8', '23'] },
+    car_roulette: { betDuration: 8, revealDuration: 3, defaultHistory: ['bmw', 'audi', 'ferrari', 'vw'] },
+    zoo_roulette: { betDuration: 8, revealDuration: 3, defaultHistory: ['panda', 'lion', 'monkey', 'eagle'] },
+    fruit_line: { betDuration: 7, revealDuration: 3, defaultHistory: ['WIN', 'MISS', '777', 'WIN'] },
+    one_of_three: { betDuration: 7, revealDuration: 3, defaultHistory: ['#1', '#3', '#2', '#1'] },
+    rps: { betDuration: 7, revealDuration: 3, defaultHistory: ['rock', 'paper', 'scissors'] },
+    mines: { betDuration: 8, revealDuration: 3, defaultHistory: ['1.84x', 'BOOM', '2.52x', '1.46x'] },
   };
 
   private tables = new Map<
@@ -553,16 +554,16 @@ class LiveCasinoEngine {
   public tick() {
     const now = Date.now();
 
-    // 1. Dragon vs Tiger 30s Loop (both Table 1 & Table 2)
+    // 1. Dragon vs Tiger 20s Loop (both Table 1 & Table 2)
     (['table_1', 'table_2'] as TigerDragonTableId[]).forEach((tableId) => {
       const st = this.tdTables.get(tableId)!;
       const tdElapsed = (now - st.roundStartedAt) / 1000;
-      if (tdElapsed >= 25 && st.recordedRound !== st.roundNumber) {
+      if (tdElapsed >= 16 && st.recordedRound !== st.roundNumber) {
         st.recordedRound = st.roundNumber;
         const w = winnerFromCards(st.tigerCard, st.dragonCard);
         st.history = [w, ...st.history.slice(0, 19)];
       }
-      if (tdElapsed >= 30) {
+      if (tdElapsed >= 20) {
         st.roundNumber += 1;
         if (st.mode === 'auto') {
           st.manualWinner = null;
@@ -571,11 +572,11 @@ class LiveCasinoEngine {
       }
     });
 
-    // 2. Aviator Loop
+    // 2. Fast Aviator Loop (4.5s bet -> rapid climb -> 2.5s crash)
     const avElapsed = (now - this.avPhaseStartedAt) / 1000;
     if (this.avPhase === 'betting') {
       this.avCurrentMult = 1.0;
-      if (avElapsed >= 8) {
+      if (avElapsed >= 4.5) {
         this.avPhase = 'flying';
         this.avPhaseStartedAt = now;
         if (this.avMode === 'manual' && this.avManualCrashAt && this.avManualCrashAt >= 1.01) {
@@ -585,7 +586,7 @@ class LiveCasinoEngine {
         }
       }
     } else if (this.avPhase === 'flying') {
-      const nextMult = Number(Math.exp(0.085 * avElapsed).toFixed(2));
+      const nextMult = Number(Math.exp(0.145 * avElapsed).toFixed(2));
       if (nextMult >= this.avTargetCrashAt) {
         this.avCurrentMult = this.avTargetCrashAt;
         this.avPhase = 'crashed';
@@ -595,7 +596,7 @@ class LiveCasinoEngine {
         this.avCurrentMult = nextMult;
       }
     } else if (this.avPhase === 'crashed') {
-      if (avElapsed >= 4) {
+      if (avElapsed >= 2.5) {
         this.avRoundNumber += 1;
         this.avPhase = 'betting';
         this.avPhaseStartedAt = now;
@@ -657,9 +658,9 @@ class LiveCasinoEngine {
     (['table_1', 'table_2'] as TigerDragonTableId[]).forEach((tableId) => {
       const st = this.tdTables.get(tableId)!;
       const cfg = TD_TABLE_CONFIGS[tableId];
-      const tdElapsed = Number(Math.min(30, (now - st.roundStartedAt) / 1000).toFixed(1));
-      const tdPhase = tdElapsed < 20 ? 'betting' : tdElapsed < 25 ? 'bet_closed' : 'reveal';
-      const revealCardsToAll = tdElapsed >= 25;
+      const tdElapsed = Number(Math.min(20, (now - st.roundStartedAt) / 1000).toFixed(1));
+      const tdPhase = tdElapsed < 13 ? 'betting' : tdElapsed < 16 ? 'bet_closed' : 'reveal';
+      const revealCardsToAll = tdElapsed >= 16;
       const members = tdRoomMembers[tableId] || [];
 
       tdTablesOut[tableId] = {
@@ -673,9 +674,9 @@ class LiveCasinoEngine {
         roundId: `${tableId}_td_${st.roundNumber}`,
         roundNumber: st.roundNumber,
         elapsed: tdElapsed,
-        duration: 30,
-        betCloseAt: 20,
-        revealAt: 25,
+        duration: 20,
+        betCloseAt: 13,
+        revealAt: 16,
         phase: tdPhase,
         mode: st.mode,
         tigerCard: revealCardsToAll ? st.tigerCard : null,
@@ -688,9 +689,9 @@ class LiveCasinoEngine {
     const avElapsed = (now - this.avPhaseStartedAt) / 1000;
     const avCountdown =
       this.avPhase === 'betting'
-        ? Math.max(0, Number((8 - avElapsed).toFixed(1)))
+        ? Math.max(0, Number((4.5 - avElapsed).toFixed(1)))
         : this.avPhase === 'crashed'
-          ? Math.max(0, Number((4 - avElapsed).toFixed(1)))
+          ? Math.max(0, Number((2.5 - avElapsed).toFixed(1)))
           : 0;
 
     const tablesOut = {} as Record<AutoTableId, PublicAutoTableState>;
@@ -740,8 +741,8 @@ class LiveCasinoEngine {
 
     (['table_1', 'table_2'] as TigerDragonTableId[]).forEach((tableId) => {
       const st = this.tdTables.get(tableId)!;
-      const tdElapsed = Number(Math.min(30, (now - st.roundStartedAt) / 1000).toFixed(1));
-      const earlyReady = tdElapsed >= 8;
+      const tdElapsed = Number(Math.min(20, (now - st.roundStartedAt) / 1000).toFixed(1));
+      const earlyReady = tdElapsed >= 5;
       tdPreviews[tableId] = {
         tableId,
         label: TD_TABLE_CONFIGS[tableId].label,
@@ -811,8 +812,8 @@ class LiveCasinoEngine {
         st.manualWinner = body.manualWinner;
         if (body.manualWinner) {
           st.mode = 'manual';
-          // Only modify cards if not yet revealed to all (< 25s)
-          if (tdElapsed < 25) {
+          // Only modify cards if not yet revealed to all (< 16s)
+          if (tdElapsed < 16) {
             const pair = cardsForWinner(body.manualWinner);
             st.tigerCard = pair.tigerCard;
             st.dragonCard = pair.dragonCard;
@@ -874,10 +875,10 @@ class LiveCasinoEngine {
       rootAdminEmail: ROOT_ADMIN_EMAIL,
       aviatorHouseEdgePercent: this.avHouseEdgePercent,
       aviatorMaxMultiplierCap: this.avMaxCap,
-      tdRoundDurationSec: 30,
-      tdAdminEarlyRevealSec: 8,
-      tdBetCloseSec: 20,
-      tdAllRevealSec: 25,
+      tdRoundDurationSec: 20,
+      tdAdminEarlyRevealSec: 5,
+      tdBetCloseSec: 13,
+      tdAllRevealSec: 16,
       chatDisabled: true,
       sourcemapExposed: false,
     };
@@ -942,6 +943,11 @@ const ALLOWED_CORS_ORIGINS = new Set<string>([
   'https://www.worldwin447.pk',
   'http://localhost:3000',
   'http://127.0.0.1:3000',
+  'capacitor://localhost',
+  'ionic://localhost',
+  'http://localhost',
+  'https://localhost',
+  'null',
 ]);
 
 if (process.env.APP_URL?.trim()) {
@@ -954,6 +960,7 @@ if (process.env.APP_URL?.trim()) {
 
 function isAllowedCorsOrigin(origin: string | undefined): origin is string {
   if (!origin) return false;
+  if (origin === 'null' || origin.startsWith('file://')) return true;
   if (ALLOWED_CORS_ORIGINS.has(origin)) return true;
   try {
     const parsed = new URL(origin);
@@ -1326,6 +1333,7 @@ async function startServer() {
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
       res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, Content-Length');
       if (req.method === 'OPTIONS') {
         res.status(204).end();
         return;
@@ -1679,15 +1687,15 @@ async function startServer() {
     });
   });
 
-  // Authoritative 100ms ticker for smooth Aviator curve + exact 30s Dragon vs Tiger checkpoints
+  // Authoritative 100ms ticker for fast Aviator curve + exact 20s Dragon vs Tiger checkpoints
   let tickCounter = 0;
   setInterval(() => {
     engine.tick();
     tickCounter += 1;
 
-    // Broadcast every 100ms while Aviator is flying, or every 500ms otherwise to save bandwidth
+    // Broadcast every 100ms while Aviator is flying, and every 200ms otherwise for snappy countdowns
     const pub = engine.getPublicState(wss.clients.size, getRoomSnapshotMembers(), getGlobalVoiceMembers());
-    const shouldBroadcast = pub.aviator.phase === 'flying' || tickCounter % 5 === 0;
+    const shouldBroadcast = pub.aviator.phase === 'flying' || tickCounter % 2 === 0;
     if (!shouldBroadcast) return;
 
     let cachedAdminPreview: AdminLivePreview | null = null;
@@ -2042,6 +2050,51 @@ async function startServer() {
 
     res.status(400).json({ error: 'Verification code expired or not found. Please send a new code.' });
   });
+
+  // Downloadable self-contained single-file HTML build (APK-ready)
+  let pendingHtmlBuild: Promise<string | null> | null = null;
+  const findSingleHtmlPath = () => {
+    const candidates = [
+      path.resolve(process.cwd(), 'dist', 'downloads', 'worldwin-game.html'),
+      path.resolve(process.cwd(), 'public', 'downloads', 'worldwin-game.html'),
+    ];
+    return candidates.find((p) => fs.existsSync(p)) || null;
+  };
+  const ensureSingleHtmlBuilt = (): Promise<string | null> => {
+    const existing = findSingleHtmlPath();
+    if (existing) return Promise.resolve(existing);
+    if (!pendingHtmlBuild) {
+      pendingHtmlBuild = new Promise<string | null>((resolve) => {
+        execFile(
+          'npm',
+          ['run', 'build'],
+          { cwd: process.cwd(), timeout: 120000, maxBuffer: 8 * 1024 * 1024 },
+          (err) => {
+            if (err) {
+              console.error('On-demand single-file HTML build failed:', err);
+            }
+            resolve(findSingleHtmlPath());
+          }
+        );
+      }).finally(() => {
+        pendingHtmlBuild = null;
+      });
+    }
+    return pendingHtmlBuild;
+  };
+  const serveSingleHtmlDownload = async (_req: express.Request, res: express.Response) => {
+    const target = await ensureSingleHtmlBuilt();
+    if (!target) {
+      res.status(500).json({ error: 'Could not generate standalone HTML bundle on server.' });
+      return;
+    }
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Disposition', 'attachment; filename="worldwin-game.html"');
+    res.setHeader('Cache-Control', 'no-store');
+    res.sendFile(target);
+  };
+  app.get('/download/worldwin-game.html', serveSingleHtmlDownload);
+  app.get('/api/download/html', serveSingleHtmlDownload);
 
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');

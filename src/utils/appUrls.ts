@@ -49,8 +49,14 @@ export function getShareInviteUrl(referralCode?: string | null): string {
   return cleanCode ? `${base}/?ref=${cleanCode}` : base;
 }
 
+export function isBundledLocalFileRuntime(): boolean {
+  if (typeof window === 'undefined') return false;
+  return ['file:', 'capacitor:', 'ionic:', 'app:'].includes(window.location.protocol);
+}
+
 /**
- * Base URL for Express/API calls. Empty string uses same-origin `/api/...`.
+ * Base URL for Express/API calls. Uses live backend when running from packaged HTML/APK (`file://`),
+ * otherwise empty string uses same-origin `/api/...`.
  */
 export function getApiBaseUrl(): string {
   const configured =
@@ -59,6 +65,9 @@ export function getApiBaseUrl(): string {
       : '';
   if (configured && /^https?:\/\//i.test(configured)) {
     return stripTrailingSlash(configured);
+  }
+  if (isBundledLocalFileRuntime()) {
+    return DEFAULT_LIVE_BACKEND_URL;
   }
   return '';
 }
@@ -76,8 +85,8 @@ export function getFallbackBackendApiUrl(path: string): string {
 
 /**
  * WebSocket URL for real-time game state & admin previews.
- * On custom domain deployments (worldwin447.com, worldwin447.pk)
- * where same-origin WS upgrade is unavailable, routes WebSocket traffic to the live backend.
+ * On custom domain deployments or packaged HTML/APK builds where same-origin WS is unavailable,
+ * routes WebSocket traffic to the live backend.
  */
 export function getLiveWsUrl(): string {
   const configuredWs =
@@ -93,7 +102,7 @@ export function getLiveWsUrl(): string {
     return `${apiBase.replace(/^http/i, 'ws')}/ws`;
   }
 
-  if (isOfficialPublicHost()) {
+  if (isOfficialPublicHost() || isBundledLocalFileRuntime()) {
     return `${DEFAULT_LIVE_BACKEND_URL.replace(/^http/i, 'ws')}/ws`;
   }
 

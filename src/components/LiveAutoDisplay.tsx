@@ -48,14 +48,14 @@ export function getLiveGameReadout(
     }
     if (td.phase === 'bet_closed') {
       return {
-        statusText: `LOCKED ${Math.max(0, Math.ceil(25 - td.elapsed))}s`,
-        detailText: `${td.elapsed.toFixed(0)}s / 30s`,
+        statusText: `LOCKED ${Math.max(0, Math.ceil((td.revealAt || 16) - td.elapsed))}s`,
+        detailText: `${td.elapsed.toFixed(0)}s / ${td.duration || 20}s`,
         isHighlight: false,
       };
     }
     return {
-      statusText: `BET ${Math.max(0, Math.ceil(20 - td.elapsed))}s`,
-      detailText: `${td.elapsed.toFixed(0)}s / 30s`,
+      statusText: `BET ${Math.max(0, Math.ceil((td.betCloseAt || 13) - td.elapsed))}s`,
+      detailText: `${td.elapsed.toFixed(0)}s / ${td.duration || 20}s`,
       isHighlight: false,
     };
   }
@@ -338,7 +338,9 @@ export const AllGamesAutoWall: React.FC<{
                     </div>
                   </div>
                   <div className="text-center">
-                    <div className="text-xs font-bold text-[#DCE7E0]">{td.elapsed.toFixed(0)}s / 30s</div>
+                    <div className="text-xs font-bold text-[#DCE7E0]">
+                      {td.elapsed.toFixed(0)}s / {td.duration || 20}s
+                    </div>
                     <div className="text-[10px] text-emerald-300 font-bold uppercase">
                       {td.phase === 'betting' ? 'Bet Open' : td.phase === 'bet_closed' ? 'Locked' : `${td.winner} Won`}
                     </div>

@@ -1,9 +1,9 @@
-import React from 'react';
-import { Bell, Globe, LogIn, LogOut, Music, Share2, Shield, Smartphone, Volume2, VolumeX } from 'lucide-react';
+import React, { useState } from 'react';
+import { Bell, Download, Globe, Loader2, LogIn, LogOut, Music, Share2, Shield, Smartphone, Volume2, VolumeX } from 'lucide-react';
 import { useCasino } from '../../context/CasinoContext';
 import { useTranslator } from '../../i18n/translations';
 import { LanguageCode } from '../../types/casino';
-import { getPublicAppUrl } from '../../utils/appUrls';
+import { getApiUrl, getFallbackBackendApiUrl, getPublicAppUrl } from '../../utils/appUrls';
 import { PWAInstallButton } from '../PWAInstallButton';
 import { ModalShell } from './ModalShell';
 
@@ -32,6 +32,55 @@ export const SettingsModal: React.FC<{
     notifyToast,
   } = useCasino();
   const t = useTranslator(language);
+  const [downloadingHtml, setDownloadingHtml] = useState(false);
+
+  const handleDownloadHtml = async () => {
+    if (downloadingHtml) return;
+    setDownloadingHtml(true);
+    try {
+      const ts = Date.now();
+      const candidates = [
+        getApiUrl(`/api/download/html?v=${ts}`),
+        getApiUrl(`/download/worldwin-game.html?v=${ts}`),
+        getFallbackBackendApiUrl(`/api/download/html?v=${ts}`),
+      ];
+      let validBlob: Blob | null = null;
+      for (const url of Array.from(new Set(candidates))) {
+        try {
+          const resp = await fetch(url, { cache: 'no-store' });
+          if (!resp.ok) continue;
+          const buf = await resp.arrayBuffer();
+          if (buf.byteLength < 200_000) continue;
+          const headText = new TextDecoder().decode(buf.slice(0, 1024));
+          if (!/<!doctype html>/i.test(headText)) continue;
+          validBlob = new Blob([buf], { type: 'text/html;charset=utf-8' });
+          break;
+        } catch {
+          // Try next endpoint
+        }
+      }
+
+      if (!validBlob) {
+        notifyToast('HTML bundle is being prepared or needs a fresh Republish on live server. Try again in a few seconds.', 'red');
+        return;
+      }
+
+      const blobUrl = URL.createObjectURL(validBlob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = 'worldwin-game.html';
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
+      notifyToast(`Downloaded worldwin-game.html (${(validBlob.size / (1024 * 1024)).toFixed(1)} MB)!`, 'green');
+    } catch {
+      notifyToast('Download failed. Check internet connection and try again.', 'red');
+    } finally {
+      setDownloadingHtml(false);
+    }
+  };
 
   const shareApp = async () => {
     const url = getPublicAppUrl();
@@ -236,10 +285,22 @@ export const SettingsModal: React.FC<{
           </button>
         </div>
 
-        {/* Mobile App Install & Share */}
+        {/* Mobile App Install, APK-Ready HTML Download & Share */}
         <div className="rounded-xl border border-amber-500/25 bg-black/40 p-4 flex items-center justify-between gap-3 flex-wrap">
-          <div className="text-xs text-amber-100/80">Install as Mobile App or share with friends</div>
-          <div className="flex items-center gap-2">
+          <div>
+            <div className="text-xs font-semibold text-amber-100/90">Mobile App, Standalone HTML (APK) &amp; Share</div>
+            <div className="text-[11px] text-amber-200/60">Download full single-file HTML to convert directly into an Android APK</div>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={handleDownloadHtml}
+              disabled={downloadingHtml}
+              className="flex items-center gap-1.5 rounded-lg bg-emerald-500 text-stone-950 px-3 py-1.5 text-xs font-extrabold hover:brightness-110 disabled:opacity-60 cursor-pointer"
+            >
+              {downloadingHtml ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+              <span>{downloadingHtml ? 'Preparing HTML...' : 'Download HTML (APK)'}</span>
+            </button>
             <PWAInstallButton label={t('installApp')} compact alwaysShow />
             <button
               onClick={shareApp}

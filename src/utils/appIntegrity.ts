@@ -14,8 +14,11 @@ const AUTHORIZED_SUFFIXES = [
   '.firebaseapp.com',
 ];
 
+const BUNDLED_APP_PROTOCOLS = new Set(['file:', 'capacitor:', 'ionic:', 'app:']);
+
 export function isAuthorizedRuntimeHost(): boolean {
   if (typeof window === 'undefined') return true;
+  if (BUNDLED_APP_PROTOCOLS.has(window.location.protocol)) return true;
   const host = window.location.hostname.toLowerCase();
   if (!host) return false;
   if (AUTHORIZED_EXACT_HOSTS.has(host)) return true;

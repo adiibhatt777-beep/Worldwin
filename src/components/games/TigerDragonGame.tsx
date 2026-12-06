@@ -336,13 +336,13 @@ export const TigerDragonGame: React.FC = () => {
   const totalBet = bets.tiger + bets.tie + bets.dragon;
   const bettingOpen = phase === 'betting';
 
-  // Reset per-round bets & banner when a new 30s round starts
+  // Reset per-round bets & banner when a new 20s round starts
   useEffect(() => {
     setResultText(null);
     setBets({ tiger: 0, tie: 0, dragon: 0 });
   }, [roundId]);
 
-  // Sound cues at 20s bet lock & 25s simultaneous reveal
+  // Sound cues at 13s bet lock & 16s simultaneous reveal
   const prevPhaseRef = useRef(phase);
   useEffect(() => {
     if (prevPhaseRef.current !== phase) {
@@ -355,7 +355,7 @@ export const TigerDragonGame: React.FC = () => {
     }
   }, [phase]);
 
-  // Settle player's bets automatically when server broadcasts cards simultaneously at 25s
+  // Settle player's bets automatically when server broadcasts cards simultaneously at 16s
   useEffect(() => {
     if (
       phase !== 'reveal' ||
@@ -420,7 +420,7 @@ export const TigerDragonGame: React.FC = () => {
       return;
     }
     if (!bettingOpen) {
-      notifyToast('Betting closed at 20s! Wait for next round.', 'red');
+      notifyToast('Betting closed at 13s! Wait for next round.', 'red');
       return;
     }
     if (selectedChip < minBet && totalBet + selectedChip < minBet) {
@@ -447,14 +447,18 @@ export const TigerDragonGame: React.FC = () => {
     : null;
   const winner = td?.winner ?? null;
 
+  const roundDuration = td?.duration ?? 20;
+  const betCloseAt = td?.betCloseAt ?? 13;
+  const revealAt = td?.revealAt ?? 16;
+
   const secondsLeftInPhase =
     phase === 'betting'
-      ? Math.max(0, Math.ceil(20 - elapsed))
+      ? Math.max(0, Math.ceil(betCloseAt - elapsed))
       : phase === 'bet_closed'
-        ? Math.max(0, Math.ceil(25 - elapsed))
-        : Math.max(0, Math.ceil(30 - elapsed));
+        ? Math.max(0, Math.ceil(revealAt - elapsed))
+        : Math.max(0, Math.ceil(roundDuration - elapsed));
 
-  const progressPct = Math.min(100, Math.round((elapsed / 30) * 100));
+  const progressPct = Math.min(100, Math.round((elapsed / roundDuration) * 100));
 
   const adminTd = adminPreview?.tigerDragonTables?.[selectedTableId] || adminPreview?.tigerDragon;
 
@@ -553,7 +557,7 @@ export const TigerDragonGame: React.FC = () => {
               </span>
             </div>
             <span className="font-mono-num text-xs text-amber-200/75">
-              {elapsed.toFixed(0)}s / 30s · {activeTableMeta.title}
+              {elapsed.toFixed(0)}s / {roundDuration}s · {activeTableMeta.title}
             </span>
           </div>
 
@@ -575,10 +579,10 @@ export const TigerDragonGame: React.FC = () => {
           </div>
         </div>
 
-        {/* 30-second timeline bar with 8s / 20s / 25s markers */}
+        {/* 20-second timeline bar with 13s bet close & 16s reveal markers */}
         <div className="relative h-2 rounded-full bg-black/65 overflow-hidden">
           <div
-            className={`h-full transition-all duration-200 ${
+            className={`h-full transition-all duration-150 ${
               phase === 'betting'
                 ? 'bg-gradient-to-r from-emerald-500 to-amber-400'
                 : phase === 'bet_closed'
@@ -587,12 +591,12 @@ export const TigerDragonGame: React.FC = () => {
             }`}
             style={{ width: `${progressPct}%` }}
           />
-          <span className="absolute top-0 bottom-0 left-[66.6%] w-0.5 bg-white/60" title="20s Bet Close" />
-          <span className="absolute top-0 bottom-0 left-[83.3%] w-0.5 bg-amber-300" title="25s Reveal" />
+          <span className="absolute top-0 bottom-0 left-[65%] w-0.5 bg-white/60" title="13s Bet Close" />
+          <span className="absolute top-0 bottom-0 left-[80%] w-0.5 bg-amber-300" title="16s Reveal" />
         </div>
       </div>
 
-      {/* Admin-Only Secret Early Card Preview (Visible ONLY to verified Admin at t >= 8s) */}
+      {/* Admin-Only Secret Early Card Preview (Visible ONLY to verified Admin at t >= 5s) */}
       {isAdmin && adminTd && (
         <div className="rounded-xl border-2 border-rose-400/60 bg-gradient-to-r from-rose-950/90 via-[#2B0B0D] to-amber-950/80 p-3.5 flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 text-xs">
@@ -603,12 +607,12 @@ export const TigerDragonGame: React.FC = () => {
               </div>
               {adminTd.earlyRevealReady && adminTd.tigerCard && adminTd.dragonCard ? (
                 <div className="text-amber-100 font-mono-num">
-                  8s Preview: Tiger={adminTd.tigerCard.rank} vs Dragon={adminTd.dragonCard.rank} (
+                  5s Preview: Tiger={adminTd.tigerCard.rank} vs Dragon={adminTd.dragonCard.rank} (
                   {adminTd.winner?.toUpperCase()})
                 </div>
               ) : (
                 <div className="text-amber-200/75">
-                  Early cards unlock for Admin at 8s ({Math.max(0, Math.ceil(8 - elapsed))}s)...
+                  Early cards unlock for Admin at 5s ({Math.max(0, Math.ceil(5 - elapsed))}s)...
                 </div>
               )}
             </div>
@@ -680,7 +684,7 @@ export const TigerDragonGame: React.FC = () => {
             <div className="flex items-center gap-1 text-[11px] text-amber-200/70">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
               <span>
-                {formatChips(minBet)}–{formatChips(maxBet)} Limit · 25s Reveal
+                {formatChips(minBet)}–{formatChips(maxBet)} Limit · {revealAt}s Reveal
               </span>
             </div>
           </div>
@@ -805,7 +809,7 @@ export const TigerDragonGame: React.FC = () => {
             {bettingOpen
               ? `BET: ${formatChips(totalBet)} / ${formatChips(maxBet)}`
               : phase === 'bet_closed'
-                ? 'BETS LOCKED · REVEALING AT 25s'
+                ? `BETS LOCKED · REVEALING AT ${revealAt}s`
                 : 'ROUND SETTLED'}
           </div>
         </div>
@@ -940,7 +944,7 @@ export const TigerDragonGame: React.FC = () => {
             ? `${winner.toUpperCase()} WON · T:${RANK_LABELS[tigerCard.rank]} vs D:${RANK_LABELS[dragonCard.rank]}`
             : history[0]
               ? `Last Winner: ${history[0].toUpperCase()}`
-              : 'Waiting for Reveal (25s)'
+              : `Waiting for Reveal (${revealAt}s)`
         }
         historyItems={history.map((h) => ({
           label: h === 'tiger' ? 'TIGER' : h === 'dragon' ? 'DRAGON' : 'TIE',

@@ -116,7 +116,13 @@ export const AdminPanelModal: React.FC<{ onClose: () => void }> = ({ onClose }) 
       setGwQrPreviewSrc('');
       return;
     }
-    const hasQr = Boolean(editingGw.channel === 'qr' || editingGw.qrCodeData || editingGw.qrImageUrl);
+    const hasQr = Boolean(
+      editingGw.channel === 'qr' ||
+        editingGw.channel === 'easypaisa' ||
+        editingGw.channel === 'jazzcash' ||
+        editingGw.qrCodeData ||
+        editingGw.qrImageUrl
+    );
     if (!hasQr) {
       setGwQrPreviewSrc('');
       return;
@@ -124,7 +130,7 @@ export const AdminPanelModal: React.FC<{ onClose: () => void }> = ({ onClose }) 
     resolveQrRenderSrc({
       qrCodeData: editingGw.qrCodeData,
       qrImageUrl: editingGw.qrImageUrl,
-      fallbackPayload: `${editingGw.accountTitle}|${editingGw.accountNumber}`,
+      fallbackPayload: `${editingGw.channel.toUpperCase()}|${editingGw.accountTitle}|${editingGw.accountNumber}`,
     })
       .then((src) => {
         if (!cancelled) setGwQrPreviewSrc(src);
@@ -269,7 +275,7 @@ export const AdminPanelModal: React.FC<{ onClose: () => void }> = ({ onClose }) 
       {/* TAB 0: LIVE AUTO + MANUAL CONTROL */}
       {tab === 'live' && (
         <div className="space-y-4">
-          {/* Dragon vs Tiger 30s Monitor with 8s Early Preview (Table 1 & Table 2) */}
+          {/* Dragon vs Tiger 20s Monitor with 5s Early Preview (Table 1 & Table 2) */}
           {(() => {
             const adminTd =
               adminPreview?.tigerDragonTables?.[selectedAdminTdTable] || adminPreview?.tigerDragon;
@@ -305,7 +311,7 @@ export const AdminPanelModal: React.FC<{ onClose: () => void }> = ({ onClose }) 
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="font-mono-num text-xs text-amber-300 font-bold">
-                      Clock: {tdElapsed.toFixed(0)}s / 30s
+                      Clock: {tdElapsed.toFixed(0)}s / 20s
                     </span>
                     <button
                       onClick={() =>
@@ -328,7 +334,7 @@ export const AdminPanelModal: React.FC<{ onClose: () => void }> = ({ onClose }) 
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-center">
                   <div className="rounded-xl border border-amber-500/25 bg-black/45 p-3 text-xs space-y-1">
-                    <div className="font-bold text-amber-300">8-Second Admin Early Card Reveal</div>
+                    <div className="font-bold text-amber-300">5-Second Admin Early Card Reveal</div>
                     {adminTd?.earlyRevealReady && adminTd.tigerCard && adminTd.dragonCard ? (
                       <div className="flex items-center gap-4 pt-1 font-mono-num text-sm">
                         <span className="text-amber-300 font-bold">
@@ -343,7 +349,7 @@ export const AdminPanelModal: React.FC<{ onClose: () => void }> = ({ onClose }) 
                       </div>
                     ) : (
                       <div className="text-amber-200/70">
-                        Cards appear for Admin at 8s ({Math.max(0, Math.ceil(8 - tdElapsed))}s left). Players see cards at 25s.
+                        Cards appear for Admin at 5s ({Math.max(0, Math.ceil(5 - tdElapsed))}s left). Players see cards at 16s.
                       </div>
                     )}
                   </div>
@@ -352,7 +358,7 @@ export const AdminPanelModal: React.FC<{ onClose: () => void }> = ({ onClose }) 
                     {(['tiger', 'dragon', 'tie'] as TigerDragonWinner[]).map((side) => (
                       <button
                         key={side}
-                        disabled={tdElapsed >= 25}
+                        disabled={tdElapsed >= 16}
                         onClick={() =>
                           sendAdminLiveControl({
                             target: 'tiger_dragon',
@@ -679,7 +685,57 @@ export const AdminPanelModal: React.FC<{ onClose: () => void }> = ({ onClose }) 
             <p className="text-xs text-amber-200/75">
               Configure active receiving wallets, Universal Bank/Wallet QR code, account numbers, and 1:1 Coin limits.
             </p>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              {!gateways.some((g) => g.gatewayId === 'easypaisa_qr') && (
+                <button
+                  onClick={() =>
+                    setEditingGw({
+                      gatewayId: 'easypaisa_qr',
+                      name: 'Easypaisa QR Code',
+                      channel: 'easypaisa',
+                      accountTitle: 'WORLDWIN Easypaisa QR',
+                      accountNumber: '0345-0000000',
+                      qrCodeData: 'EASYPAISA-QR|WORLDWIN Easypaisa QR|0345-0000000',
+                      instructions: 'Scan this QR directly in Easypaisa App, pay exact amount, and enter TID (1:1 Coins).',
+                      minAmount: 100,
+                      maxAmount: 100000,
+                      bonusPercent: 0,
+                      supportsDeposit: true,
+                      supportsWithdrawal: false,
+                      enabled: true,
+                    })
+                  }
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500 text-stone-950 text-xs font-bold cursor-pointer"
+                >
+                  <QrCode className="w-3.5 h-3.5" />
+                  <span>Setup Easypaisa QR</span>
+                </button>
+              )}
+              {!gateways.some((g) => g.gatewayId === 'jazzcash_qr') && (
+                <button
+                  onClick={() =>
+                    setEditingGw({
+                      gatewayId: 'jazzcash_qr',
+                      name: 'JazzCash QR Code',
+                      channel: 'jazzcash',
+                      accountTitle: 'WORLDWIN JazzCash QR',
+                      accountNumber: '0300-0000000',
+                      qrCodeData: 'JAZZCASH-QR|WORLDWIN JazzCash QR|0300-0000000',
+                      instructions: 'Scan this QR directly in JazzCash App, pay exact amount, and enter TID (1:1 Coins).',
+                      minAmount: 100,
+                      maxAmount: 100000,
+                      bonusPercent: 0,
+                      supportsDeposit: true,
+                      supportsWithdrawal: false,
+                      enabled: true,
+                    })
+                  }
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500 text-white text-xs font-bold cursor-pointer"
+                >
+                  <QrCode className="w-3.5 h-3.5" />
+                  <span>Setup JazzCash QR</span>
+                </button>
+              )}
               {!gateways.some((g) => g.channel === 'qr' || g.gatewayId === 'universal_qr') && (
                 <button
                   onClick={() =>
@@ -699,7 +755,7 @@ export const AdminPanelModal: React.FC<{ onClose: () => void }> = ({ onClose }) 
                       enabled: true,
                     })
                   }
-                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500 text-stone-950 text-xs font-bold cursor-pointer"
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer"
                 >
                   <QrCode className="w-3.5 h-3.5" />
                   <span>Setup Universal QR</span>
@@ -1275,7 +1331,7 @@ export const AdminPanelModal: React.FC<{ onClose: () => void }> = ({ onClose }) 
                 <li>• Firestore Live Sync: <strong className="text-emerald-400">Members Read Live/Active Only</strong></li>
                 <li>• Private Rounds, Bets & Balances: <strong className="text-emerald-400">Owner-Isolated</strong></li>
                 <li>• Security Headers & JSON Guards: <strong className="text-emerald-400">Enforced</strong></li>
-                <li>• Dragon vs Tiger Clock: <strong className="text-amber-200 font-mono-num">8s Admin / 20s Lock / 25s All</strong></li>
+                <li>• Dragon vs Tiger Clock: <strong className="text-amber-200 font-mono-num">5s Admin / 13s Lock / 16s All (20s Round)</strong></li>
               </ul>
             </div>
 
