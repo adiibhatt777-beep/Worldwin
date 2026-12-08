@@ -966,7 +966,10 @@ function isAllowedCorsOrigin(origin: string | undefined): origin is string {
     const parsed = new URL(origin);
     if (
       parsed.protocol === 'https:' &&
-      (parsed.hostname.endsWith('.asia-northeast1.run.app') || parsed.hostname.endsWith('.ai.studio'))
+      (parsed.hostname.endsWith('.run.app') ||
+        parsed.hostname.endsWith('.ai.studio') ||
+        parsed.hostname.endsWith('.netlify.app') ||
+        parsed.hostname.endsWith('.netlify.live'))
     ) {
       return true;
     }
@@ -1303,16 +1306,27 @@ async function startServer() {
   app.disable('x-powered-by');
   app.use((req, res, next) => {
     const reqPath = (req.path || '').toLowerCase();
+    const isProdSourceRequest =
+      process.env.NODE_ENV === 'production' &&
+      reqPath.startsWith('/src/') &&
+      /\.(ts|tsx|mjs|cjs|js)$/.test(reqPath);
     if (
+      isProdSourceRequest ||
       reqPath.endsWith('.map') ||
       reqPath.startsWith('/.git') ||
       reqPath.startsWith('/.env') ||
       reqPath.startsWith('/android-apk') ||
+      reqPath.startsWith('/scripts') ||
       reqPath === '/package.json' ||
       reqPath === '/package-lock.json' ||
+      reqPath === '/bun.lock' ||
       reqPath === '/tsconfig.json' ||
+      reqPath === '/vite.config.ts' ||
+      reqPath === '/eslint.config.mjs' ||
       reqPath === '/firebase-blueprint.json' ||
       reqPath === '/firestore.rules' ||
+      reqPath === '/security_spec.md' ||
+      reqPath === '/metadata.json' ||
       reqPath === '/server.ts'
     ) {
       res.status(404).end();

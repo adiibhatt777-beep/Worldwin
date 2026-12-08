@@ -77,8 +77,88 @@
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+@keyframes td-arena-breathe {
+  0% {
+    transform: scale(1.03) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.08) translate3d(0, -1.2%, 0);
+  }
+  100% {
+    transform: scale(1.04) translate3d(0, 0.8%, 0);
+  }
+}
+
+@keyframes td-energy-pulse {
+  0% {
+    opacity: 0.35;
+    transform: scale(0.97);
+  }
+  100% {
+    opacity: 0.85;
+    transform: scale(1.06);
+  }
+}
+
+.animate-td-arena-breathe {
+  animation: td-arena-breathe 9s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.animate-td-energy-pulse {
+  animation: td-energy-pulse 3s ease-in-out infinite alternate;
+  will-change: opacity, transform;
+}
+
+@keyframes td-lightning-flash {
+  0%, 72%, 100% {
+    opacity: 0;
+  }
+  75% {
+    opacity: 0.75;
+  }
+  78% {
+    opacity: 0.15;
+  }
+  81% {
+    opacity: 0.9;
+  }
+  86% {
+    opacity: 0;
+  }
+}
+
+.animate-td-lightning-flash {
+  animation: td-lightning-flash 5.5s ease-in-out infinite;
+  will-change: opacity;
+}
+
+@keyframes td-winner-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.55) translateY(8px);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.08) translateY(-2px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-td-winner-pop {
+  animation: td-winner-pop 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .animate-marquee {
+  .animate-marquee,
+  .animate-td-arena-breathe,
+  .animate-td-energy-pulse,
+  .animate-td-lightning-flash,
+  .animate-td-winner-pop {
     animation: none;
   }
 }

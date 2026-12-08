@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
-import { Bell, Download, Globe, Loader2, LogIn, LogOut, Music, Share2, Shield, Smartphone, Volume2, VolumeX } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Bell, Camera, Check, Download, Globe, Loader2, LogIn, LogOut, Music, Pencil, Share2, Shield, Smartphone, Upload, Volume2, VolumeX, X } from 'lucide-react';
 import { useCasino } from '../../context/CasinoContext';
 import { useTranslator } from '../../i18n/translations';
-import { LanguageCode } from '../../types/casino';
+import { FIELD_LIMITS, LanguageCode } from '../../types/casino';
 import { getApiUrl, getFallbackBackendApiUrl, getPublicAppUrl } from '../../utils/appUrls';
+import { compressAvatarImageFile, DEFAULT_AVATAR_URL, PRESET_AVATARS, sanitizeAvatarUrl } from '../../utils/avatar';
 import { PWAInstallButton } from '../PWAInstallButton';
 import { ModalShell } from './ModalShell';
 
@@ -26,13 +27,56 @@ export const SettingsModal: React.FC<{
     requestPushPermission,
     isAdmin,
     isGuestMode,
+    firebaseUser,
     profile,
     loginWithGoogle,
     logout,
+    updateUserProfile,
     notifyToast,
   } = useCasino();
   const t = useTranslator(language);
   const [downloadingHtml, setDownloadingHtml] = useState(false);
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [draftName, setDraftName] = useState(profile?.displayName || '');
+  const [draftAvatar, setDraftAvatar] = useState(sanitizeAvatarUrl(profile?.avatarUrl));
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const avatarFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!editingProfile && profile) {
+      setDraftName(profile.displayName || '');
+      setDraftAvatar(sanitizeAvatarUrl(profile.avatarUrl));
+    }
+  }, [profile, editingProfile]);
+
+  const handleAvatarFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingPhoto(true);
+    try {
+      const compressed = await compressAvatarImageFile(file);
+      setDraftAvatar(compressed);
+      setEditingProfile(true);
+      notifyToast('Photo ready! Tap Save Profile to apply.', 'gold');
+    } catch (err) {
+      notifyToast(err instanceof Error ? err.message : 'Could not load image.', 'red');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingProfile || uploadingPhoto) return;
+    setSavingProfile(true);
+    const ok = await updateUserProfile(draftName, draftAvatar);
+    setSavingProfile(false);
+    if (ok) {
+      setEditingProfile(false);
+    }
+  };
 
   const handleDownloadHtml = async () => {
     if (downloadingHtml) return;
@@ -103,13 +147,13 @@ export const SettingsModal: React.FC<{
   return (
     <ModalShell title={t('setting')} onClose={onClose}>
       <div className="space-y-4">
-        {/* Account Card */}
-        <div className="rounded-xl border border-amber-500/25 bg-black/40 p-4 flex items-center justify-between gap-3">
+        {/* Account & Member Profile Editor Card */}
+        <div className="rounded-xl border border-amber-500/25 bg-black/40 p-4 space-y-3">
           {isGuestMode ? (
-            <>
+            <div className="flex items-center justify-between gap-3">
               <div>
                 <div className="text-sm font-bold text-amber-200">{t('guestMode')}</div>
-                <div className="text-xs text-amber-200/60">Sign in to sync wallet & VIP level</div>
+                <div className="text-xs text-amber-200/60">Sign in to customize your profile name, photo &amp; sync wallet</div>
               </div>
               <button
                 onClick={loginWithGoogle}
@@ -118,20 +162,158 @@ export const SettingsModal: React.FC<{
                 <LogIn className="w-4 h-4" />
                 <span>{t('signInGoogle')}</span>
               </button>
-            </>
+            </div>
           ) : (
             <>
-              <div className="min-w-0">
-                <div className="text-sm font-bold text-amber-200 truncate">{profile?.displayName}</div>
-                <div className="text-xs text-amber-200/60 truncate">{profile?.phoneNumber || profile?.email} · ID:{profile?.numericId}</div>
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-3 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => avatarFileInputRef.current?.click()}
+                    className="relative group shrink-0 cursor-pointer"
+                    title="Upload profile picture"
+                  >
+                    <img
+                      src={editingProfile ? draftAvatar : sanitizeAvatarUrl(profile?.avatarUrl)}
+                      alt={profile?.displayName || 'Profile'}
+                      referrerPolicy="no-referrer"
+                      className="w-12 h-12 rounded-xl object-cover border-2 border-amber-400/70 shadow"
+                    />
+                    <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-amber-500 text-stone-950 flex items-center justify-center shadow border border-stone-950">
+                      <Camera className="w-3 h-3" />
+                    </span>
+                  </button>
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-amber-200 truncate">{profile?.displayName}</div>
+                    <div className="text-xs text-amber-200/60 truncate">
+                      {profile?.phoneNumber || profile?.email} · ID:{profile?.numericId}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!editingProfile && profile) {
+                        setDraftName(profile.displayName || '');
+                        setDraftAvatar(sanitizeAvatarUrl(profile.avatarUrl));
+                      }
+                      setEditingProfile((v) => !v);
+                    }}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-400/45 bg-amber-500/15 text-amber-200 text-xs font-bold cursor-pointer hover:bg-amber-500/25"
+                  >
+                    {editingProfile ? <X className="w-3.5 h-3.5" /> : <Pencil className="w-3.5 h-3.5" />}
+                    <span>{editingProfile ? 'Close' : 'Edit Profile'}</span>
+                  </button>
+                  <button
+                    onClick={logout}
+                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-red-500/40 bg-red-950/40 text-red-200 text-xs font-semibold cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>{t('signOut')}</span>
+                  </button>
+                </div>
               </div>
-              <button
-                onClick={logout}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-red-500/40 bg-red-950/40 text-red-200 text-xs font-semibold cursor-pointer shrink-0"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>{t('signOut')}</span>
-              </button>
+
+              <input
+                ref={avatarFileInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={handleAvatarFileChange}
+                className="hidden"
+              />
+
+              {editingProfile && (
+                <form onSubmit={handleSaveProfile} className="pt-3 border-t border-amber-500/20 space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="block space-y-1">
+                      <span className="text-[11px] font-semibold text-amber-200/80">Display Name</span>
+                      <input
+                        type="text"
+                        value={draftName}
+                        onChange={(e) => setDraftName(e.target.value)}
+                        maxLength={FIELD_LIMITS.DISPLAY_NAME_MAX}
+                        required
+                        placeholder="Enter player name"
+                        className="w-full rounded-xl border border-amber-500/35 bg-black/55 px-3 py-2 text-xs text-amber-100 placeholder:text-amber-200/35 focus:outline-none focus:border-amber-400"
+                      />
+                    </label>
+                    <div className="space-y-1">
+                      <span className="block text-[11px] font-semibold text-amber-200/80">Profile Picture</span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => avatarFileInputRef.current?.click()}
+                          disabled={uploadingPhoto}
+                          className="flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-emerald-400/45 bg-emerald-950/50 px-3 py-2 text-xs font-bold text-emerald-200 hover:bg-emerald-900/60 cursor-pointer disabled:opacity-60"
+                        >
+                          {uploadingPhoto ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                          <span>{uploadingPhoto ? 'Compressing...' : 'Upload Photo'}</span>
+                        </button>
+                        {firebaseUser?.photoURL && (
+                          <button
+                            type="button"
+                            onClick={() => setDraftAvatar(sanitizeAvatarUrl(firebaseUser.photoURL))}
+                            className="rounded-xl border border-amber-500/35 bg-black/55 px-2.5 py-2 text-[11px] font-semibold text-amber-200 hover:border-amber-400 cursor-pointer"
+                          >
+                            Google Photo
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <span className="block text-[11px] font-semibold text-amber-200/75">Or Choose VIP Avatar</span>
+                    <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                      {PRESET_AVATARS.map((preset) => {
+                        const selected = draftAvatar === preset.url;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => setDraftAvatar(preset.url)}
+                            className={`relative shrink-0 rounded-xl p-0.5 border transition cursor-pointer ${
+                              selected ? 'border-amber-400 ring-2 ring-amber-400/40' : 'border-amber-500/25 opacity-80 hover:opacity-100'
+                            }`}
+                            title={preset.label}
+                          >
+                            <img
+                              src={preset.url || DEFAULT_AVATAR_URL}
+                              alt={preset.label}
+                              className="w-10 h-10 rounded-lg object-cover"
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (profile) {
+                          setDraftName(profile.displayName || '');
+                          setDraftAvatar(sanitizeAvatarUrl(profile.avatarUrl));
+                        }
+                        setEditingProfile(false);
+                      }}
+                      className="px-3.5 py-2 rounded-xl border border-amber-500/30 bg-black/50 text-xs font-semibold text-amber-200 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingProfile || uploadingPhoto || !draftName.trim()}
+                      className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 text-stone-950 font-extrabold text-xs cursor-pointer hover:brightness-110 disabled:opacity-60"
+                    >
+                      {savingProfile ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                      <span>{savingProfile ? 'Saving...' : 'Save Profile'}</span>
+                    </button>
+                  </div>
+                </form>
+              )}
             </>
           )}
         </div>

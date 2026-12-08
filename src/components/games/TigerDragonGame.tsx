@@ -342,8 +342,9 @@ export const TigerDragonGame: React.FC = () => {
     setBets({ tiger: 0, tie: 0, dragon: 0 });
   }, [roundId]);
 
-  // Sound cues at 13s bet lock & 16s simultaneous reveal
+  // Sound cues at 13s bet lock & 16s simultaneous reveal + Tiger / Dragon Roar on winner reveal
   const prevPhaseRef = useRef(phase);
+  const roaredRoundRef = useRef<string>('');
   useEffect(() => {
     if (prevPhaseRef.current !== phase) {
       if (phase === 'bet_closed') {
@@ -354,6 +355,18 @@ export const TigerDragonGame: React.FC = () => {
       prevPhaseRef.current = phase;
     }
   }, [phase]);
+
+  useEffect(() => {
+    if (phase !== 'reveal' || !td?.winner || roaredRoundRef.current === roundId) return;
+    roaredRoundRef.current = roundId;
+    if (td.winner === 'tiger') {
+      casinoSound.playTigerRoar();
+    } else if (td.winner === 'dragon') {
+      casinoSound.playDragonRoar();
+    } else {
+      casinoSound.playWin();
+    }
+  }, [phase, td?.winner, roundId]);
 
   // Settle player's bets automatically when server broadcasts cards simultaneously at 16s
   useEffect(() => {
@@ -403,12 +416,12 @@ export const TigerDragonGame: React.FC = () => {
     }).then((ok) => {
       if (!ok) return;
       if (payout > betSum) {
-        casinoSound.playWin();
+        window.setTimeout(() => casinoSound.playWin(), 520);
         setResultText(`${winSide.toUpperCase()} WINS! +${formatChips(payout)}`);
       } else if (payout > 0) {
         setResultText(`${winSide.toUpperCase()}! Returned ${formatChips(payout)}`);
       } else {
-        casinoSound.playLose();
+        if (winSide === 'tie') casinoSound.playLose();
         setResultText(`${winSide.toUpperCase()} WINS`);
       }
     });
@@ -480,13 +493,30 @@ export const TigerDragonGame: React.FC = () => {
               key={tid}
               type="button"
               onClick={() => handleSelectTable(tid)}
-              className={`rounded-2xl border-2 p-3.5 text-left transition cursor-pointer flex items-center justify-between gap-3 ${
+              className={`relative overflow-hidden rounded-2xl border-2 p-3.5 text-left transition cursor-pointer flex items-center justify-between gap-3 ${
                 isCurrent
-                  ? 'border-amber-300 bg-gradient-to-r from-[#3D1412] via-[#2B0C0B] to-[#1D0808] shadow-[0_0_24px_rgba(245,158,11,0.28)]'
-                  : 'border-amber-500/30 bg-[#1B0908]/90 hover:border-amber-400/70'
+                  ? 'border-amber-300 bg-[#240909] shadow-[0_0_24px_rgba(245,158,11,0.28)]'
+                  : 'border-amber-500/30 bg-[#1B0908] hover:border-amber-400/70'
               }`}
             >
-              <div className="space-y-1 min-w-0">
+              <img
+                src="/assets/aistudio/IMG-20261207-WA0648_a2254844.jpg"
+                alt=""
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-0 w-full h-full object-cover object-center animate-td-arena-breathe ${
+                  isCurrent ? 'opacity-45' : 'opacity-25'
+                }`}
+              />
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-0 ${
+                  isCurrent
+                    ? 'bg-gradient-to-r from-[#2D0B0B]/85 via-[#1C0607]/65 to-[#130508]/85'
+                    : 'bg-gradient-to-r from-[#1A0808]/90 via-[#150607]/80 to-[#110506]/90'
+                }`}
+              />
+
+              <div className="relative z-10 space-y-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="font-display text-sm sm:text-base font-extrabold text-amber-300">
                     {meta.title}
@@ -508,7 +538,7 @@ export const TigerDragonGame: React.FC = () => {
                 </div>
               </div>
 
-              <div className="shrink-0 text-right">
+              <div className="relative z-10 shrink-0 text-right">
                 <div className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/35 bg-black/55 px-3 py-1.5 font-mono-num text-xs font-extrabold text-amber-200">
                   <Users className="w-3.5 h-3.5 text-emerald-400" />
                   <span>
@@ -661,13 +691,57 @@ export const TigerDragonGame: React.FC = () => {
       )}
 
       {/* Main Felt Arena */}
-      <div className="rounded-2xl border border-amber-500/35 bg-[radial-gradient(ellipse_at_top,#4B1215_0%,#210809_60%,#120505_100%)] p-4 sm:p-6 shadow-2xl relative overflow-hidden">
-        <div className="grid grid-cols-3 items-center gap-3 sm:gap-6 max-w-2xl mx-auto py-2">
+      <div className="rounded-2xl border border-amber-500/35 bg-[#0A131A] p-4 sm:p-6 shadow-2xl relative overflow-hidden">
+        {/* Animated Dragon vs Tiger Table Background Picture */}
+        <img
+          src="/assets/aistudio/IMG-20261207-WA0648_a2254844.jpg"
+          alt="Dragon vs Tiger Table Arena"
+          className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-center opacity-75 animate-td-arena-breathe"
+        />
+        {/* Animated Dragon Lightning (Left) vs Tiger Fire (Right) Clash Aura */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 animate-td-energy-pulse"
+          style={{
+            background:
+              phase === 'reveal'
+                ? 'radial-gradient(circle at 22% 45%, rgba(56,189,248,0.36), transparent 44%), radial-gradient(circle at 78% 45%, rgba(245,158,11,0.36), transparent 44%)'
+                : 'radial-gradient(circle at 22% 45%, rgba(56,189,248,0.22), transparent 42%), radial-gradient(circle at 78% 45%, rgba(245,158,11,0.22), transparent 42%)',
+          }}
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 animate-td-lightning-flash"
+          style={{
+            background:
+              'radial-gradient(ellipse at 50% 22%, rgba(186,230,253,0.22), transparent 55%)',
+          }}
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#091118]/50 via-[#0E1318]/30 to-[#0B0605]/72"
+        />
+
+        <div className="relative z-10 grid grid-cols-3 items-center gap-2 sm:gap-6 max-w-3xl mx-auto py-2">
           <div className="flex flex-col items-center gap-2">
-            <span className="font-display text-sm sm:text-base font-bold text-amber-400 tracking-wider">
+            <span className="font-display text-sm sm:text-base font-bold text-amber-300 tracking-wider drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
               {t('tiger')}
             </span>
-            <PlayingCard card={tigerCard} faceDown={!tigerCard} highlight={winner === 'tiger' ? 'gold' : undefined} />
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-2 sm:gap-3">
+              {phase === 'reveal' && winner === 'tiger' && (
+                <div className="animate-td-winner-pop relative w-16 h-16 sm:w-22 sm:h-28 rounded-xl overflow-hidden border-2 border-amber-300 shadow-[0_0_24px_rgba(245,158,11,0.75)] bg-black/75 shrink-0">
+                  <img
+                    src="/src/assets/images/tiger_win_portrait_1796627650823.jpg"
+                    alt="Tiger Wins"
+                    className="w-full h-full object-cover animate-td-arena-breathe"
+                  />
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent py-0.5 text-center text-[9px] sm:text-[10px] font-extrabold tracking-wider text-amber-300">
+                    TIGER WIN!
+                  </div>
+                </div>
+              )}
+              <PlayingCard card={tigerCard} faceDown={!tigerCard} highlight={winner === 'tiger' ? 'gold' : undefined} />
+            </div>
           </div>
 
           <div className="flex flex-col items-center justify-center gap-2 text-center">
@@ -677,11 +751,11 @@ export const TigerDragonGame: React.FC = () => {
               </span>
             </div>
             {resultText && (
-              <div className="px-3 py-1 rounded-lg bg-black/75 border border-amber-400/50 text-amber-300 font-bold text-xs sm:text-sm">
+              <div className="px-3 py-1 rounded-lg bg-black/80 border border-amber-400/50 text-amber-300 font-bold text-xs sm:text-sm">
                 {resultText}
               </div>
             )}
-            <div className="flex items-center gap-1 text-[11px] text-amber-200/70">
+            <div className="flex items-center gap-1 text-[11px] text-amber-100/85 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
               <span>
                 {formatChips(minBet)}–{formatChips(maxBet)} Limit · {revealAt}s Reveal
@@ -690,27 +764,41 @@ export const TigerDragonGame: React.FC = () => {
           </div>
 
           <div className="flex flex-col items-center gap-2">
-            <span className="font-display text-sm sm:text-base font-bold text-sky-400 tracking-wider">
+            <span className="font-display text-sm sm:text-base font-bold text-sky-300 tracking-wider drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
               {t('dragon')}
             </span>
-            <PlayingCard card={dragonCard} faceDown={!dragonCard} highlight={winner === 'dragon' ? 'blue' : undefined} />
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-2 sm:gap-3">
+              <PlayingCard card={dragonCard} faceDown={!dragonCard} highlight={winner === 'dragon' ? 'blue' : undefined} />
+              {phase === 'reveal' && winner === 'dragon' && (
+                <div className="animate-td-winner-pop relative w-16 h-16 sm:w-22 sm:h-28 rounded-xl overflow-hidden border-2 border-sky-300 shadow-[0_0_24px_rgba(56,189,248,0.75)] bg-black/75 shrink-0">
+                  <img
+                    src="/src/assets/images/dragon_win_portrait_1796627651335.jpg"
+                    alt="Dragon Wins"
+                    className="w-full h-full object-cover animate-td-arena-breathe"
+                  />
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent py-0.5 text-center text-[9px] sm:text-[10px] font-extrabold tracking-wider text-sky-300">
+                    DRAGON WIN!
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
         {/* Betting Zones */}
-        <div className="grid grid-cols-3 gap-3 sm:gap-4 mt-5 max-w-3xl mx-auto">
+        <div className="relative z-10 grid grid-cols-3 gap-3 sm:gap-4 mt-5 max-w-3xl mx-auto">
           <button
             onClick={() => placeChip('tiger')}
             disabled={!bettingOpen}
-            className={`group rounded-2xl border-2 p-3 sm:p-5 text-center transition-all cursor-pointer disabled:opacity-75 ${
+            className={`group rounded-2xl border-2 p-3 sm:p-5 text-center transition-all cursor-pointer disabled:opacity-75 backdrop-blur-[2px] ${
               winner === 'tiger'
-                ? 'border-amber-300 bg-amber-500/25 shadow-[0_0_24px_rgba(245,158,11,0.4)]'
-                : 'border-amber-500/40 bg-amber-950/35 hover:border-amber-400 hover:bg-amber-900/40'
+                ? 'border-amber-300 bg-amber-500/30 shadow-[0_0_24px_rgba(245,158,11,0.45)]'
+                : 'border-amber-500/45 bg-[#2A0E06]/65 hover:border-amber-400 hover:bg-[#3A1408]/75'
             }`}
           >
             <div className="font-display text-base sm:text-xl font-extrabold text-amber-300">{t('tiger')}</div>
-            <div className="text-xs text-amber-200/70 mt-0.5">Pays 1 : 1</div>
-            <div className="mt-3 inline-flex items-center justify-center min-w-[72px] px-3 py-1 rounded-full bg-black/50 border border-amber-400/40 font-mono-num text-sm font-bold text-amber-200">
+            <div className="text-xs text-amber-200/80 mt-0.5">Pays 1 : 1</div>
+            <div className="mt-3 inline-flex items-center justify-center min-w-[72px] px-3 py-1 rounded-full bg-black/60 border border-amber-400/45 font-mono-num text-sm font-bold text-amber-200">
               {formatChips(bets.tiger)}
             </div>
           </button>
@@ -718,15 +806,15 @@ export const TigerDragonGame: React.FC = () => {
           <button
             onClick={() => placeChip('tie')}
             disabled={!bettingOpen}
-            className={`group rounded-2xl border-2 p-3 sm:p-5 text-center transition-all cursor-pointer disabled:opacity-75 ${
+            className={`group rounded-2xl border-2 p-3 sm:p-5 text-center transition-all cursor-pointer disabled:opacity-75 backdrop-blur-[2px] ${
               winner === 'tie'
-                ? 'border-emerald-300 bg-emerald-500/25 shadow-[0_0_24px_rgba(16,185,129,0.4)]'
-                : 'border-emerald-500/40 bg-emerald-950/30 hover:border-emerald-400 hover:bg-emerald-900/35'
+                ? 'border-emerald-300 bg-emerald-500/30 shadow-[0_0_24px_rgba(16,185,129,0.45)]'
+                : 'border-emerald-500/45 bg-[#072318]/65 hover:border-emerald-400 hover:bg-[#0B3323]/75'
             }`}
           >
             <div className="font-display text-base sm:text-xl font-extrabold text-emerald-300">{t('tie')}</div>
-            <div className="text-xs text-emerald-200/70 mt-0.5">Pays 8 : 1</div>
-            <div className="mt-3 inline-flex items-center justify-center min-w-[72px] px-3 py-1 rounded-full bg-black/50 border border-emerald-400/40 font-mono-num text-sm font-bold text-emerald-200">
+            <div className="text-xs text-emerald-200/80 mt-0.5">Pays 8 : 1</div>
+            <div className="mt-3 inline-flex items-center justify-center min-w-[72px] px-3 py-1 rounded-full bg-black/60 border border-emerald-400/45 font-mono-num text-sm font-bold text-emerald-200">
               {formatChips(bets.tie)}
             </div>
           </button>
@@ -734,15 +822,15 @@ export const TigerDragonGame: React.FC = () => {
           <button
             onClick={() => placeChip('dragon')}
             disabled={!bettingOpen}
-            className={`group rounded-2xl border-2 p-3 sm:p-5 text-center transition-all cursor-pointer disabled:opacity-75 ${
+            className={`group rounded-2xl border-2 p-3 sm:p-5 text-center transition-all cursor-pointer disabled:opacity-75 backdrop-blur-[2px] ${
               winner === 'dragon'
-                ? 'border-sky-300 bg-sky-500/25 shadow-[0_0_24px_rgba(56,189,248,0.4)]'
-                : 'border-sky-500/40 bg-sky-950/30 hover:border-sky-400 hover:bg-sky-900/35'
+                ? 'border-sky-300 bg-sky-500/30 shadow-[0_0_24px_rgba(56,189,248,0.45)]'
+                : 'border-sky-500/45 bg-[#071D2B]/65 hover:border-sky-400 hover:bg-[#0B2B3F]/75'
             }`}
           >
             <div className="font-display text-base sm:text-xl font-extrabold text-sky-300">{t('dragon')}</div>
-            <div className="text-xs text-sky-200/70 mt-0.5">Pays 1 : 1</div>
-            <div className="mt-3 inline-flex items-center justify-center min-w-[72px] px-3 py-1 rounded-full bg-black/50 border border-sky-400/40 font-mono-num text-sm font-bold text-sky-200">
+            <div className="text-xs text-sky-200/80 mt-0.5">Pays 1 : 1</div>
+            <div className="mt-3 inline-flex items-center justify-center min-w-[72px] px-3 py-1 rounded-full bg-black/60 border border-sky-400/45 font-mono-num text-sm font-bold text-sky-200">
               {formatChips(bets.dragon)}
             </div>
           </button>

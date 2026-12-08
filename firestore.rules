@@ -76,7 +76,7 @@ service cloud.firestore {
       && data.isBanned is bool
       && data.createdAt is timestamp
       && data.updatedAt is timestamp
-      && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 300))
+      && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 40000))
       && (!('todayBonus' in data) || (data.todayBonus is number && data.todayBonus >= 0))
       && (!('tomorrowBonus' in data) || (data.tomorrowBonus is number && data.tomorrowBonus >= 0))
       && (!('lastDailyClaimDate' in data) || (data.lastDailyClaimDate is string && data.lastDailyClaimDate.size() <= 20))
@@ -107,7 +107,7 @@ service cloud.firestore {
       && data.totalWon is number && data.totalWon >= 0
       && data.biggestWin is number && data.biggestWin >= 0
       && data.updatedAt is timestamp
-      && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 300))
+      && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 40000))
       && (!('lastWinGame' in data) || (data.lastWinGame is string && data.lastWinGame.size() <= 60))
       && (!('lastWinAmount' in data) || (data.lastWinAmount is number && data.lastWinAmount >= 0));
     }

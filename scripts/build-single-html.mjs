@@ -49,6 +49,8 @@ html = html.replace(
 
 // 4. Build image data-URI replacement map (encode only images referenced in JS)
 const imageFiles = fs.existsSync(srcImagesDir) ? fs.readdirSync(srcImagesDir) : [];
+const aistudioAssetsDir = path.join(publicDir, 'assets', 'aistudio');
+const aistudioFiles = fs.existsSync(aistudioAssetsDir) ? fs.readdirSync(aistudioAssetsDir) : [];
 
 // 5. Inline module scripts <script type="module" ... src="/assets/...">
 html = html.replace(
@@ -58,10 +60,19 @@ html = html.replace(
     const jsPath = path.join(distDir, relPath);
     if (!fs.existsSync(jsPath)) return match;
     let js = fs.readFileSync(jsPath, 'utf8');
-    for (const name of imageFiles) {
-      const assetPath = `/src/assets/images/${name}`;
-      if (!js.includes(assetPath)) continue;
-      const ext = path.extname(name).toLowerCase();
+    const inlineAssetMap = [
+      ...imageFiles.map((name) => ({
+        publicRef: `/src/assets/images/${name}`,
+        fullPath: path.join(srcImagesDir, name),
+      })),
+      ...aistudioFiles.map((name) => ({
+        publicRef: `/assets/aistudio/${name}`,
+        fullPath: path.join(aistudioAssetsDir, name),
+      })),
+    ];
+    for (const item of inlineAssetMap) {
+      if (!js.includes(item.publicRef)) continue;
+      const ext = path.extname(item.publicRef).toLowerCase();
       const mime =
         ext === '.png'
           ? 'image/png'
@@ -70,9 +81,9 @@ html = html.replace(
             : ext === '.svg'
               ? 'image/svg+xml'
               : 'image/jpeg';
-      const dataUri = fileToDataUri(path.join(srcImagesDir, name), mime);
+      const dataUri = fileToDataUri(item.fullPath, mime);
       if (dataUri) {
-        js = js.replaceAll(assetPath, dataUri);
+        js = js.replaceAll(item.publicRef, dataUri);
       }
     }
     js = js.replaceAll('/pwa-192x192.png', appleIconDataUri || svgIconDataUri || '');

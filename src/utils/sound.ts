@@ -26,21 +26,52 @@ class CasinoAudioEngine {
   private bgLifecycleBound = false;
   public bgMusicMuted = false;
   public bgMusicVolume = 100; // 0 to 100
+  private sfxMasterGain: GainNode | null = null;
+  private sfxCompressor: DynamicsCompressorNode | null = null;
+  private audioUnlockBound = false;
 
   private computeBgGain(): number {
     if (this.bgMusicMuted || this.bgMusicVolume <= 0) return 0;
     const normalized = Math.max(0, Math.min(1, this.bgMusicVolume / 100));
-    return Math.pow(normalized, 1.1) * 0.92;
+    return Math.pow(normalized, 0.95) * 1.0;
+  }
+
+  private bindGestureUnlock() {
+    if (this.audioUnlockBound || typeof window === 'undefined') return;
+    this.audioUnlockBound = true;
+    const unlock = () => {
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+      if (this.bgCtx && this.bgCtx.state === 'suspended' && this.bgShouldPlay && !this.bgMusicMuted) {
+        this.bgCtx.resume().catch(() => {});
+      }
+    };
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('keydown', unlock, { passive: true });
   }
 
   private getCtx(): AudioContext | null {
     if (!this.enabled || typeof window === 'undefined') return null;
+    this.bindGestureUnlock();
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (AudioCtx) {
         this.ctx = new AudioCtx();
+        this.sfxMasterGain = this.ctx.createGain();
+        this.sfxMasterGain.gain.value = 1.0;
+
+        this.sfxCompressor = this.ctx.createDynamicsCompressor();
+        this.sfxCompressor.threshold.value = -8;
+        this.sfxCompressor.knee.value = 8;
+        this.sfxCompressor.ratio.value = 6;
+        this.sfxCompressor.attack.value = 0.002;
+        this.sfxCompressor.release.value = 0.14;
+
+        this.sfxMasterGain.connect(this.sfxCompressor);
+        this.sfxCompressor.connect(this.ctx.destination);
       }
     }
     if (this.ctx && this.ctx.state === 'suspended') {
@@ -49,8 +80,13 @@ class CasinoAudioEngine {
     return this.ctx;
   }
 
+  private getSfxDest(ctx: AudioContext): AudioNode {
+    return this.sfxMasterGain || ctx.destination;
+  }
+
   private ensureBgCtx(): AudioContext | null {
     if (typeof window === 'undefined') return null;
+    this.bindGestureUnlock();
     if (!this.bgCtx) {
       const AudioCtx =
         window.AudioContext ||
@@ -62,11 +98,11 @@ class CasinoAudioEngine {
       this.bgMasterGain.gain.value = this.computeBgGain();
 
       this.bgCompressor = this.bgCtx.createDynamicsCompressor();
-      this.bgCompressor.threshold.value = -10;
-      this.bgCompressor.knee.value = 12;
-      this.bgCompressor.ratio.value = 4;
-      this.bgCompressor.attack.value = 0.005;
-      this.bgCompressor.release.value = 0.18;
+      this.bgCompressor.threshold.value = -6;
+      this.bgCompressor.knee.value = 8;
+      this.bgCompressor.ratio.value = 5;
+      this.bgCompressor.attack.value = 0.004;
+      this.bgCompressor.release.value = 0.15;
 
       this.bgMasterGain.connect(this.bgCompressor);
       this.bgCompressor.connect(this.bgCtx.destination);
@@ -691,59 +727,235 @@ class CasinoAudioEngine {
     this.startBgMusic();
   }
 
+  private createNoiseBuffer(ctx: AudioContext, durationSec: number): AudioBuffer {
+    const len = Math.max(1, Math.floor(ctx.sampleRate * durationSec));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i += 1) {
+      ch[i] = Math.random() * 2 - 1;
+    }
+    return buf;
+  }
+
   playChip() {
     this.vibrate(10);
     const ctx = this.getCtx();
     if (!ctx) return;
+    const dest = this.getSfxDest(ctx);
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(1100, ctx.currentTime);
     osc.frequency.exponentialRampToValueAtTime(1750, ctx.currentTime + 0.045);
-    gain.gain.setValueAtTime(0.12, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.06);
+    gain.gain.setValueAtTime(0.42, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.065);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(dest);
     osc.start();
-    osc.stop(ctx.currentTime + 0.065);
+    osc.stop(ctx.currentTime + 0.07);
   }
 
   playCard() {
     this.vibrate(15);
     const ctx = this.getCtx();
     if (!ctx) return;
+    const dest = this.getSfxDest(ctx);
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(340, ctx.currentTime);
     osc.frequency.exponentialRampToValueAtTime(180, ctx.currentTime + 0.08);
-    gain.gain.setValueAtTime(0.09, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.09);
+    gain.gain.setValueAtTime(0.36, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.095);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(dest);
     osc.start();
-    osc.stop(ctx.currentTime + 0.095);
+    osc.stop(ctx.currentTime + 0.1);
   }
 
   playTick() {
     const ctx = this.getCtx();
     if (!ctx) return;
+    const dest = this.getSfxDest(ctx);
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'square';
     osc.frequency.setValueAtTime(620, ctx.currentTime);
-    gain.gain.setValueAtTime(0.04, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.03);
+    gain.gain.setValueAtTime(0.22, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.035);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(dest);
     osc.start();
-    osc.stop(ctx.currentTime + 0.035);
+    osc.stop(ctx.currentTime + 0.04);
+  }
+
+  playTigerRoar() {
+    this.vibrate([45, 25, 75]);
+    const ctx = this.getCtx();
+    if (!ctx) return;
+    const dest = this.getSfxDest(ctx);
+    const now = ctx.currentTime;
+    const dur = 1.18;
+
+    // 1. Deep Bengal Tiger guttural vocal cord growl + AM rumble LFO
+    const growlMain = ctx.createOscillator();
+    const growlSub = ctx.createOscillator();
+    const lfo = ctx.createOscillator();
+    const lfoDepth = ctx.createGain();
+    const growlFilter = ctx.createBiquadFilter();
+    const growlGain = ctx.createGain();
+
+    growlMain.type = 'sawtooth';
+    growlMain.frequency.setValueAtTime(155, now);
+    growlMain.frequency.exponentialRampToValueAtTime(92, now + 0.32);
+    growlMain.frequency.exponentialRampToValueAtTime(58, now + dur);
+
+    growlSub.type = 'triangle';
+    growlSub.frequency.setValueAtTime(78, now);
+    growlSub.frequency.exponentialRampToValueAtTime(46, now + dur);
+
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(28, now);
+    lfo.frequency.linearRampToValueAtTime(19, now + dur);
+    lfoDepth.gain.setValueAtTime(24, now);
+    lfo.connect(lfoDepth);
+    lfoDepth.connect(growlMain.frequency);
+
+    growlFilter.type = 'lowpass';
+    growlFilter.frequency.setValueAtTime(920, now);
+    growlFilter.frequency.exponentialRampToValueAtTime(340, now + dur);
+    growlFilter.Q.value = 3.2;
+
+    growlGain.gain.setValueAtTime(0.001, now);
+    growlGain.gain.linearRampToValueAtTime(0.85, now + 0.08);
+    growlGain.gain.setValueAtTime(0.75, now + 0.42);
+    growlGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    growlMain.connect(growlFilter);
+    growlSub.connect(growlFilter);
+    growlFilter.connect(growlGain);
+    growlGain.connect(dest);
+
+    growlMain.start(now);
+    growlSub.start(now);
+    lfo.start(now);
+    growlMain.stop(now + dur + 0.03);
+    growlSub.stop(now + dur + 0.03);
+    lfo.stop(now + dur + 0.03);
+
+    // 2. Breathy Tiger snarl formant roar layer
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.createNoiseBuffer(ctx, dur);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(540, now);
+    bp.frequency.exponentialRampToValueAtTime(1050, now + 0.22);
+    bp.frequency.exponentialRampToValueAtTime(360, now + dur);
+    bp.Q.value = 2.2;
+
+    const noiseGain = ctx.createGain();
+    noiseGain.gain.setValueAtTime(0.001, now);
+    noiseGain.gain.linearRampToValueAtTime(0.72, now + 0.09);
+    noiseGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    noise.connect(bp);
+    bp.connect(noiseGain);
+    noiseGain.connect(dest);
+    noise.start(now);
+    noise.stop(now + dur + 0.02);
+  }
+
+  playDragonRoar() {
+    this.vibrate([30, 20, 45, 20, 85]);
+    const ctx = this.getCtx();
+    if (!ctx) return;
+    const dest = this.getSfxDest(ctx);
+    const now = ctx.currentTime;
+    const dur = 1.32;
+
+    // 1. Thunderous Dragon cry (fierce soaring resonance + vibrato)
+    const cryA = ctx.createOscillator();
+    const cryB = ctx.createOscillator();
+    const vibrato = ctx.createOscillator();
+    const vibGain = ctx.createGain();
+    const cryFilter = ctx.createBiquadFilter();
+    const cryGain = ctx.createGain();
+
+    cryA.type = 'sawtooth';
+    cryA.frequency.setValueAtTime(340, now);
+    cryA.frequency.exponentialRampToValueAtTime(690, now + 0.22);
+    cryA.frequency.exponentialRampToValueAtTime(195, now + dur);
+
+    cryB.type = 'square';
+    cryB.frequency.setValueAtTime(170, now);
+    cryB.frequency.exponentialRampToValueAtTime(345, now + 0.22);
+    cryB.frequency.exponentialRampToValueAtTime(98, now + dur);
+
+    vibrato.type = 'sine';
+    vibrato.frequency.setValueAtTime(34, now);
+    vibGain.gain.setValueAtTime(32, now);
+    vibrato.connect(vibGain);
+    vibGain.connect(cryA.frequency);
+
+    cryFilter.type = 'bandpass';
+    cryFilter.frequency.setValueAtTime(1200, now);
+    cryFilter.frequency.exponentialRampToValueAtTime(2200, now + 0.28);
+    cryFilter.frequency.exponentialRampToValueAtTime(520, now + dur);
+    cryFilter.Q.value = 1.8;
+
+    cryGain.gain.setValueAtTime(0.001, now);
+    cryGain.gain.linearRampToValueAtTime(0.82, now + 0.06);
+    cryGain.gain.setValueAtTime(0.68, now + 0.45);
+    cryGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    cryA.connect(cryFilter);
+    cryB.connect(cryFilter);
+    cryFilter.connect(cryGain);
+    cryGain.connect(dest);
+
+    cryA.start(now);
+    cryB.start(now);
+    vibrato.start(now);
+    cryA.stop(now + dur + 0.03);
+    cryB.stop(now + dur + 0.03);
+    vibrato.stop(now + dur + 0.03);
+
+    // 2. Deep chest sub-boom + lightning-fire breath sweep
+    const boom = ctx.createOscillator();
+    const boomGain = ctx.createGain();
+    boom.type = 'sine';
+    boom.frequency.setValueAtTime(125, now);
+    boom.frequency.exponentialRampToValueAtTime(40, now + 0.85);
+    boomGain.gain.setValueAtTime(0.75, now);
+    boomGain.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
+    boom.connect(boomGain);
+    boomGain.connect(dest);
+    boom.start(now);
+    boom.stop(now + 0.92);
+
+    const breath = ctx.createBufferSource();
+    breath.buffer = this.createNoiseBuffer(ctx, dur);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.setValueAtTime(2800, now);
+    hp.frequency.exponentialRampToValueAtTime(750, now + dur);
+    hp.Q.value = 1.3;
+    const breathGain = ctx.createGain();
+    breathGain.gain.setValueAtTime(0.001, now);
+    breathGain.gain.linearRampToValueAtTime(0.66, now + 0.08);
+    breathGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    breath.connect(hp);
+    hp.connect(breathGain);
+    breathGain.connect(dest);
+    breath.start(now);
+    breath.stop(now + dur + 0.02);
   }
 
   playWin() {
     this.vibrate([20, 40, 30]);
     const ctx = this.getCtx();
     if (!ctx) return;
+    const dest = this.getSfxDest(ctx);
     const notes = [523.25, 659.25, 783.99, 1046.5];
     notes.forEach((freq, idx) => {
       const osc = ctx.createOscillator();
@@ -751,12 +963,12 @@ class CasinoAudioEngine {
       osc.type = 'triangle';
       const t = ctx.currentTime + idx * 0.075;
       osc.frequency.setValueAtTime(freq, t);
-      gain.gain.setValueAtTime(0.14, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+      gain.gain.setValueAtTime(0.55, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(dest);
       osc.start(t);
-      osc.stop(t + 0.26);
+      osc.stop(t + 0.3);
     });
   }
 
@@ -764,6 +976,7 @@ class CasinoAudioEngine {
     this.vibrate(35);
     const ctx = this.getCtx();
     if (!ctx) return;
+    const dest = this.getSfxDest(ctx);
     const notes = [310, 230];
     notes.forEach((freq, idx) => {
       const osc = ctx.createOscillator();
@@ -771,12 +984,12 @@ class CasinoAudioEngine {
       osc.type = 'sawtooth';
       const t = ctx.currentTime + idx * 0.1;
       osc.frequency.setValueAtTime(freq, t);
-      gain.gain.setValueAtTime(0.07, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      gain.gain.setValueAtTime(0.32, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(dest);
       osc.start(t);
-      osc.stop(t + 0.19);
+      osc.stop(t + 0.22);
     });
   }
 }

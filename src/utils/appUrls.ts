@@ -49,14 +49,19 @@ export function getShareInviteUrl(referralCode?: string | null): string {
   return cleanCode ? `${base}/?ref=${cleanCode}` : base;
 }
 
+export function isNetlifyHost(hostname?: string): boolean {
+  const host = (hostname || (typeof window !== 'undefined' ? window.location.hostname : '')).toLowerCase();
+  return host.endsWith('.netlify.app') || host.endsWith('.netlify.live');
+}
+
 export function isBundledLocalFileRuntime(): boolean {
   if (typeof window === 'undefined') return false;
   return ['file:', 'capacitor:', 'ionic:', 'app:'].includes(window.location.protocol);
 }
 
 /**
- * Base URL for Express/API calls. Uses live backend when running from packaged HTML/APK (`file://`),
- * otherwise empty string uses same-origin `/api/...`.
+ * Base URL for Express/API calls. Uses live backend when running from packaged HTML/APK (`file://`)
+ * or static Netlify hosting, otherwise empty string uses same-origin `/api/...`.
  */
 export function getApiBaseUrl(): string {
   const configured =
@@ -66,7 +71,7 @@ export function getApiBaseUrl(): string {
   if (configured && /^https?:\/\//i.test(configured)) {
     return stripTrailingSlash(configured);
   }
-  if (isBundledLocalFileRuntime()) {
+  if (isBundledLocalFileRuntime() || isNetlifyHost()) {
     return DEFAULT_LIVE_BACKEND_URL;
   }
   return '';

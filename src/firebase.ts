@@ -1,16 +1,19 @@
 import { initializeApp } from 'firebase/app';
 import {
   ConfirmationResult,
+  confirmPasswordReset,
   createUserWithEmailAndPassword,
   getAuth,
   GoogleAuthProvider,
   RecaptchaVerifier,
   sendEmailVerification,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPhoneNumber,
   signInWithPopup,
   signOut,
   updateProfile,
+  verifyPasswordResetCode,
 } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
@@ -25,12 +28,15 @@ export const ROOT_ADMIN_EMAIL = 'adiibhatt777@gmail.com';
 export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
 export type { ConfirmationResult };
 export {
+  confirmPasswordReset,
   createUserWithEmailAndPassword,
   RecaptchaVerifier,
   sendEmailVerification,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPhoneNumber,
   updateProfile,
+  verifyPasswordResetCode,
 };
 
 export enum OperationType {

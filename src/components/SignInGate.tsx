@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ArrowLeft,
   AlertTriangle,
   Check,
   CheckCircle2,
@@ -21,11 +22,14 @@ import {
 } from 'lucide-react';
 import {
   auth,
+  confirmPasswordReset,
   createUserWithEmailAndPassword,
   FIREBASE_PROJECT_ID,
   sendEmailVerification,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   updateProfile,
+  verifyPasswordResetCode,
 } from '../firebase';
 import { useCasino } from '../context/CasinoContext';
 import { useTranslator } from '../i18n/translations';
@@ -108,6 +112,15 @@ export const SignInGate: React.FC = () => {
   const [emailConfigHelp, setEmailConfigHelp] = useState(false);
   const [emailProviderDisabledHelp, setEmailProviderDisabledHelp] = useState(false);
 
+  // --- Forgot Password & Reset State ---
+  const [forgotMode, setForgotMode] = useState(false);
+  const [resetSentToEmail, setResetSentToEmail] = useState('');
+  const [resetOobCode, setResetOobCode] = useState('');
+  const [resetOobEmail, setResetOobEmail] = useState('');
+  const [resetNewPassword, setResetNewPassword] = useState('');
+  const [resetConfirmPassword, setResetConfirmPassword] = useState('');
+  const [showResetPassword, setShowResetPassword] = useState(false);
+
   const [unauthorizedDomainHelp, setUnauthorizedDomainHelp] = useState(false);
   const [copiedDomain, setCopiedDomain] = useState(false);
   const [copiedOfficialUrl, setCopiedOfficialUrl] = useState<string | null>(null);
@@ -160,6 +173,28 @@ export const SignInGate: React.FC = () => {
     }, 3500);
     return () => window.clearInterval(interval);
   }, [awaitingEmailVerification, refreshEmailVerification]);
+
+  // Detect Firebase password reset redirect (?mode=resetPassword&oobCode=...)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const mode = params.get('mode');
+    const code = params.get('oobCode');
+    if (mode === 'resetPassword' && code) {
+      setEmailSubMode('login');
+      setForgotMode(true);
+      setResetOobCode(code);
+      verifyPasswordResetCode(auth, code)
+        .then((verifiedEmail) => {
+          setResetOobEmail(verifiedEmail);
+          setEmailInput(verifiedEmail);
+        })
+        .catch(() => {
+          setResetOobCode('');
+          setErrorMsg('This password reset link is invalid or expired. Request a fresh link below.');
+        });
+    }
+  }, []);
 
   const clearAlerts = () => {
     setErrorMsg(null);
@@ -593,9 +628,131 @@ export const SignInGate: React.FC = () => {
         setEmailProviderDisabledHelp(true);
         setErrorMsg('Email/Password sign-in is not yet enabled in your Firebase Console.');
       } else if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
-        setErrorMsg('Incorrect email or password. New members can switch to "Register".');
+        setErrorMsg('Incorrect email or password. Use "Forgot Password?" below to set a new password, or switch to "Register".');
       } else {
         setErrorMsg(message || 'Could not sign in with Email.');
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSendPasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    clearAlerts();
+    const cleanEmail = emailInput.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail) || cleanEmail.length > 120) {
+      setErrorMsg('Please enter your registered Gmail / Email address.');
+      return;
+    }
+
+    setBusy(true);
+    casinoSound.playChip();
+    try {
+      auth.languageCode = language;
+      const continueUrl =
+        typeof window !== 'undefined' && window.location.protocol.startsWith('http')
+          ? window.location.origin
+          : getPublicAppUrl();
+      try {
+        await sendPasswordResetEmail(auth, cleanEmail, { url: continueUrl });
+      } catch (resetErr: unknown) {
+        const rCode =
+          typeof resetErr === 'object' && resetErr !== null && 'code' in resetErr
+            ? String((resetErr as { code: string }).code)
+            : '';
+        if (
+          rCode === 'auth/unauthorized-continue-uri' ||
+          rCode === 'auth/invalid-continue-uri' ||
+          rCode === 'auth/missing-continue-uri'
+        ) {
+          await sendPasswordResetEmail(auth, cleanEmail);
+        } else {
+          throw resetErr;
+        }
+      }
+      setResetSentToEmail(cleanEmail);
+      setResendCooldown(45);
+      notifyToast(`Password reset link sent to ${cleanEmail}! Check Inbox & Spam.`, 'green');
+    } catch (err: unknown) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err ? String((err as { code: string }).code) : '';
+      const message = err instanceof Error ? err.message : String(err);
+      if (code === 'auth/user-not-found') {
+        setErrorMsg('No account found with this Gmail. Please switch to "Register" to create your profile.');
+      } else if (code === 'auth/too-many-requests') {
+        setErrorMsg('Too many reset requests. Please wait a minute and try again.');
+      } else if (code === 'auth/operation-not-allowed' || message.includes('operation-not-allowed')) {
+        setEmailProviderDisabledHelp(true);
+        setErrorMsg('Email/Password sign-in is not yet enabled in your Firebase Console.');
+      } else {
+        setErrorMsg(message || 'Could not send password reset email.');
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmOobPasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    clearAlerts();
+    if (!resetOobCode) return;
+    if (resetNewPassword.length < 6) {
+      setErrorMsg('New password must be at least 6 characters.');
+      return;
+    }
+    if (resetNewPassword !== resetConfirmPassword) {
+      setErrorMsg('New password and Confirm password do not match.');
+      return;
+    }
+
+    setBusy(true);
+    casinoSound.playChip();
+    try {
+      await confirmPasswordReset(auth, resetOobCode, resetNewPassword);
+      const targetEmail = (resetOobEmail || emailInput).trim().toLowerCase();
+      if (typeof window !== 'undefined') {
+        const nextUrl = new URL(window.location.href);
+        nextUrl.searchParams.delete('mode');
+        nextUrl.searchParams.delete('oobCode');
+        nextUrl.searchParams.delete('apiKey');
+        nextUrl.searchParams.delete('lang');
+        window.history.replaceState({}, '', nextUrl.pathname + nextUrl.search);
+      }
+
+      if (targetEmail) {
+        try {
+          await signInWithEmailAndPassword(auth, targetEmail, resetNewPassword);
+          casinoSound.playWin();
+          notifyToast('Password updated & logged into your profile!', 'green');
+          return;
+        } catch {
+          // Fall through to pre-filled login form if auto-login needs manual tap
+        }
+      }
+
+      setEmailInput(targetEmail);
+      setEmailPassword('');
+      setResetOobCode('');
+      setResetOobEmail('');
+      setResetNewPassword('');
+      setResetConfirmPassword('');
+      setForgotMode(false);
+      setResetSentToEmail('');
+      setEmailSubMode('login');
+      casinoSound.playWin();
+      notifyToast('Password updated! Login now with your new password.', 'green');
+    } catch (err: unknown) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err ? String((err as { code: string }).code) : '';
+      const message = err instanceof Error ? err.message : String(err);
+      if (code === 'auth/expired-action-code' || code === 'auth/invalid-action-code') {
+        setResetOobCode('');
+        setErrorMsg('Reset link expired or already used. Enter your Gmail below to send a new reset link.');
+      } else if (code === 'auth/weak-password') {
+        setErrorMsg('Password is too weak. Use at least 6 characters.');
+      } else {
+        setErrorMsg(message || 'Could not update password.');
       }
     } finally {
       setBusy(false);
@@ -829,6 +986,8 @@ export const SignInGate: React.FC = () => {
                     type="button"
                     onClick={() => {
                       setEmailSubMode('signup');
+                      setForgotMode(false);
+                      setResetSentToEmail('');
                       clearAlerts();
                     }}
                     className={`min-h-[48px] flex items-center justify-center gap-2 text-sm sm:text-base transition cursor-pointer border-b-[3px] whitespace-nowrap ${
@@ -845,6 +1004,8 @@ export const SignInGate: React.FC = () => {
                     type="button"
                     onClick={() => {
                       setEmailSubMode('login');
+                      setForgotMode(false);
+                      setResetSentToEmail('');
                       clearAlerts();
                     }}
                     className={`min-h-[48px] flex items-center justify-center gap-2 text-sm sm:text-base transition cursor-pointer border-b-[3px] whitespace-nowrap ${
@@ -1053,6 +1214,139 @@ export const SignInGate: React.FC = () => {
                         </span>
                       </button>
                     </form>
+                  ) : forgotMode && resetOobCode ? (
+                    <form onSubmit={handleConfirmOobPasswordReset} className="space-y-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#F2D37D]">
+                          Set New Password {resetOobEmail ? `(${resetOobEmail})` : ''}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setResetOobCode('');
+                            setForgotMode(false);
+                            clearAlerts();
+                          }}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#9AB0A3] hover:text-[#F5EFE0] cursor-pointer"
+                        >
+                          <ArrowLeft className="w-3.5 h-3.5" />
+                          <span>{t('backToLogin')}</span>
+                        </button>
+                      </div>
+
+                      <div className="h-12 rounded-xl border border-[#E5C16C]/25 bg-[#05100C] focus-within:border-[#E5C16C] focus-within:ring-2 focus-within:ring-[#E5C16C]/20 flex items-center pl-3.5 pr-1 gap-2 transition">
+                        <Lock className="w-4 h-4 text-[#E5C16C] shrink-0" />
+                        <span className="text-rose-400 font-bold text-sm leading-none shrink-0">*</span>
+                        <input
+                          type={showResetPassword ? 'text' : 'password'}
+                          required
+                          minLength={6}
+                          maxLength={64}
+                          placeholder="Enter new password (min 6 chars)"
+                          value={resetNewPassword}
+                          onChange={(e) => setResetNewPassword(e.target.value)}
+                          className="flex-1 min-w-0 bg-transparent text-sm text-[#F5EFE0] placeholder:text-[#70887C] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowResetPassword((prev) => !prev)}
+                          aria-label={showResetPassword ? 'Hide password' : 'Show password'}
+                          className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#E5C16C] hover:text-[#FFF7DF] cursor-pointer shrink-0"
+                        >
+                          {showResetPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                        </button>
+                      </div>
+
+                      <div className="h-12 rounded-xl border border-[#E5C16C]/25 bg-[#05100C] focus-within:border-[#E5C16C] focus-within:ring-2 focus-within:ring-[#E5C16C]/20 flex items-center px-3.5 gap-2 transition">
+                        <KeyRound className="w-4 h-4 text-[#E5C16C] shrink-0" />
+                        <span className="text-rose-400 font-bold text-sm leading-none shrink-0">*</span>
+                        <input
+                          type={showResetPassword ? 'text' : 'password'}
+                          required
+                          minLength={6}
+                          maxLength={64}
+                          placeholder="Confirm new password"
+                          value={resetConfirmPassword}
+                          onChange={(e) => setResetConfirmPassword(e.target.value)}
+                          className="flex-1 min-w-0 bg-transparent text-sm text-[#F5EFE0] placeholder:text-[#70887C] focus:outline-none"
+                        />
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="w-full min-h-[48px] py-3 rounded-xl bg-gradient-to-b from-[#F6DF98] via-[#D9A744] to-[#AA7418] border border-[#F6DF98]/45 hover:brightness-105 active:scale-[0.99] text-[#140E04] font-extrabold text-base shadow-[0_10px_26px_rgba(217,167,68,0.25)] cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2 transition"
+                      >
+                        <span>{busy ? 'Updating Password...' : 'Save New Password & Login'}</span>
+                      </button>
+                    </form>
+                  ) : forgotMode ? (
+                    <form onSubmit={handleSendPasswordReset} className="space-y-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#F2D37D]">{t('resetPasswordTitle')}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setForgotMode(false);
+                            setResetSentToEmail('');
+                            clearAlerts();
+                          }}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#9AB0A3] hover:text-[#F5EFE0] cursor-pointer"
+                        >
+                          <ArrowLeft className="w-3.5 h-3.5" />
+                          <span>{t('backToLogin')}</span>
+                        </button>
+                      </div>
+
+                      <p className="text-xs text-[#B4C4BA] leading-relaxed">
+                        Enter your registered Gmail / Email. We will send a password reset link so you can set a new
+                        password and login to your existing Game Profile &amp; Wallet.
+                      </p>
+
+                      <div className="h-12 rounded-xl border border-[#E5C16C]/25 bg-[#05100C] focus-within:border-[#E5C16C] focus-within:ring-2 focus-within:ring-[#E5C16C]/20 flex items-center px-3.5 gap-2 transition">
+                        <Mail className="w-4 h-4 text-[#E5C16C] shrink-0" />
+                        <span className="text-rose-400 font-bold text-sm leading-none shrink-0">*</span>
+                        <input
+                          type="email"
+                          required
+                          maxLength={120}
+                          placeholder="Please enter registered Gmail / Email"
+                          value={emailInput}
+                          onChange={(e) => setEmailInput(e.target.value)}
+                          className="flex-1 min-w-0 bg-transparent text-sm text-[#F5EFE0] placeholder:text-[#70887C] focus:outline-none"
+                        />
+                      </div>
+
+                      {resetSentToEmail && (
+                        <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/60 p-3 text-xs text-emerald-100 space-y-1.5">
+                          <div className="flex items-center gap-2 font-bold text-emerald-300">
+                            <MailCheck className="w-4 h-4 shrink-0" />
+                            <span>Reset Email Sent to {resetSentToEmail}</span>
+                          </div>
+                          <p className="text-[#DCE7E0] leading-relaxed">
+                            Open Gmail (check Inbox &amp; Spam), click the reset link to set your new password, then tap{' '}
+                            <strong>{t('backToLogin')}</strong> and sign in with your new password.
+                          </p>
+                        </div>
+                      )}
+
+                      <button
+                        type="submit"
+                        disabled={busy || (Boolean(resetSentToEmail) && resendCooldown > 0)}
+                        className="w-full min-h-[48px] py-3 rounded-xl bg-gradient-to-b from-[#F6DF98] via-[#D9A744] to-[#AA7418] border border-[#F6DF98]/45 hover:brightness-105 active:scale-[0.99] text-[#140E04] font-extrabold text-sm sm:text-base shadow-[0_10px_26px_rgba(217,167,68,0.25)] cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2 transition"
+                      >
+                        <KeyRound className="w-4 h-4 shrink-0" />
+                        <span>
+                          {busy
+                            ? 'Sending Reset Link...'
+                            : resetSentToEmail && resendCooldown > 0
+                              ? `Resend in ${resendCooldown}s`
+                              : resetSentToEmail
+                                ? 'Resend Password Reset Email'
+                                : t('sendResetEmailBtn')}
+                        </span>
+                      </button>
+                    </form>
                   ) : (
                     <form onSubmit={handleEmailLogin} className="space-y-3.5">
                       <p className="text-xs font-medium text-[#B4C4BA]">
@@ -1093,6 +1387,21 @@ export const SignInGate: React.FC = () => {
                           className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#E5C16C] hover:text-[#FFF7DF] cursor-pointer shrink-0"
                         >
                           {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                        </button>
+                      </div>
+
+                      <div className="flex items-center justify-end">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setForgotMode(true);
+                            setResetSentToEmail('');
+                            clearAlerts();
+                          }}
+                          className="inline-flex items-center gap-1.5 text-xs font-bold text-[#F2D37D] hover:underline cursor-pointer py-0.5"
+                        >
+                          <KeyRound className="w-3.5 h-3.5" />
+                          <span>{t('forgotPassword')}</span>
                         </button>
                       </div>
 

@@ -17,7 +17,7 @@ import {
   writeBatch,
   Timestamp,
 } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType, ROOT_ADMIN_EMAIL, signInWithGoogle, signOutUser } from '../firebase';
+import { auth, db, handleFirestoreError, OperationType, ROOT_ADMIN_EMAIL, signInWithGoogle, signOutUser, updateProfile } from '../firebase';
 import {
   CasinoSettings,
   FIELD_LIMITS,
@@ -47,6 +47,7 @@ import {
   VoiceRoomId,
 } from '../types/live';
 import { getApiUrl, getFallbackBackendApiUrl, getLiveWsUrl, isOfficialPublicHost } from '../utils/appUrls';
+import { sanitizeAvatarUrl } from '../utils/avatar';
 import { makeSafeId, sha256Hex } from '../utils/crypto';
 import { computeDeterministicLiveSnapshot } from '../utils/deterministicLiveEngine';
 import { sanitizeQrCodeData, sanitizeQrImageUrl } from '../utils/qr';
@@ -346,6 +347,7 @@ interface CasinoContextValue {
   applyReferralCode: (code: string) => Promise<boolean>;
   claimReferralReward: (referral: ReferralRecord) => Promise<boolean>;
   createSupportTicket: (subject: string, message: string, category: SupportTicket['category']) => Promise<boolean>;
+  updateUserProfile: (displayName: string, avatarUrl: string) => Promise<boolean>;
   // Admin methods
   adminUsers: UserProfile[];
   adminTransactions: WalletTransaction[];
@@ -587,7 +589,7 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             displayName,
             email: (firebaseUser.email || '').slice(0, 120),
             ...(firebaseUser.phoneNumber ? { phoneNumber: firebaseUser.phoneNumber.slice(0, 24) } : {}),
-            avatarUrl: (firebaseUser.photoURL || '/src/assets/images/casino_avatar_vip_1795894786405.jpg').slice(0, 300),
+            avatarUrl: sanitizeAvatarUrl(firebaseUser.photoURL),
             role: 'player',
             vipLevel: 1,
             balance: 0,
@@ -611,7 +613,7 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             uid,
             numericId,
             displayName,
-            avatarUrl: (firebaseUser.photoURL || '/src/assets/images/casino_avatar_vip_1795894786405.jpg').slice(0, 300),
+            avatarUrl: sanitizeAvatarUrl(firebaseUser.photoURL),
             vipLevel: 1,
             balance: 0,
             totalWon: 0,
@@ -1476,6 +1478,74 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return true;
       } catch (err) {
         handleFirestoreError(err, OperationType.CREATE, `tickets/${ticketId}`);
+        return false;
+      }
+    },
+    [firebaseUser, profile, notifyToast]
+  );
+
+  const updateUserProfile = useCallback(
+    async (displayNameInput: string, avatarUrlInput: string) => {
+      if (!firebaseUser || !profile) {
+        notifyToast('Sign in first to customize your profile.', 'red');
+        return false;
+      }
+      const cleanName = displayNameInput.trim().slice(0, FIELD_LIMITS.DISPLAY_NAME_MAX);
+      if (!cleanName) {
+        notifyToast('Please enter a valid profile name.', 'red');
+        return false;
+      }
+      const safeAvatar = sanitizeAvatarUrl(avatarUrlInput);
+
+      try {
+        const uid = firebaseUser.uid;
+        const userRef = doc(db, 'users', uid);
+        const lbRef = doc(db, 'leaderboard', uid);
+        const lbSnap = await getDoc(lbRef);
+
+        const batch = writeBatch(db);
+        batch.update(userRef, {
+          displayName: cleanName,
+          avatarUrl: safeAvatar,
+          updatedAt: serverTimestamp(),
+        });
+
+        if (lbSnap.exists()) {
+          batch.update(lbRef, {
+            displayName: cleanName,
+            avatarUrl: safeAvatar,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          batch.set(lbRef, {
+            uid,
+            numericId: profile.numericId,
+            displayName: cleanName,
+            avatarUrl: safeAvatar,
+            vipLevel: profile.vipLevel,
+            balance: profile.balance,
+            totalWon: profile.totalWon,
+            biggestWin: profile.biggestWin,
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        await batch.commit();
+
+        try {
+          await updateProfile(firebaseUser, {
+            displayName: cleanName,
+            ...(safeAvatar.startsWith('https://') ? { photoURL: safeAvatar } : {}),
+          });
+        } catch {
+          // Ignore Firebase Auth metadata limit if using compressed local photo
+        }
+
+        notifyToast('Profile name & picture updated!', 'green');
+        return true;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${firebaseUser.uid}`, true);
+        notifyToast('Could not update profile. Please try a smaller photo.', 'red');
         return false;
       }
     },
@@ -2422,6 +2492,7 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       applyReferralCode,
       claimReferralReward,
       createSupportTicket,
+      updateUserProfile,
       adminUsers,
       adminTransactions,
       adminTickets,
@@ -2503,6 +2574,7 @@ export const CasinoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       applyReferralCode,
       claimReferralReward,
       createSupportTicket,
+      updateUserProfile,
       adminUsers,
       adminTransactions,
       adminTickets,

@@ -126,6 +126,7 @@ export default defineConfig({
     target: 'es2020',
     rollupOptions: {
       output: {
+        minifyInternalExports: true,
         entryFileNames: 'assets/[hash].js',
         chunkFileNames: 'assets/[hash].js',
         assetFileNames: 'assets/[hash][extname]',

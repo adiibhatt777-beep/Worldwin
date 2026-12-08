@@ -12,6 +12,8 @@ const AUTHORIZED_SUFFIXES = [
   '.run.app',
   '.web.app',
   '.firebaseapp.com',
+  '.netlify.app',
+  '.netlify.live',
 ];
 
 const BUNDLED_APP_PROTOCOLS = new Set(['file:', 'capacitor:', 'ionic:', 'app:']);
@@ -47,7 +49,7 @@ export function installAntiCloneGuards(): () => void {
     const ctrlOrMeta = e.ctrlKey || e.metaKey;
     if (
       key === 'F12' ||
-      (ctrlOrMeta && e.shiftKey && (key === 'I' || key === 'J' || key === 'C')) ||
+      (ctrlOrMeta && e.shiftKey && (key === 'I' || key === 'J' || key === 'C' || key === 'K')) ||
       (ctrlOrMeta && (key === 'U' || key === 'S'))
     ) {
       e.preventDefault();

@@ -234,7 +234,15 @@ export const CasinoLobby: React.FC = () => {
 
             <div className="h-7 w-px bg-[#E5C16C]/20 hidden sm:block" />
 
-            <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                casinoSound.playChip();
+                setModal('settings');
+              }}
+              title="Edit Profile Name & Picture"
+              className="flex items-center gap-2 rounded-xl px-1.5 py-1 hover:bg-[#E5C16C]/10 transition cursor-pointer text-left"
+            >
               <div className="relative shrink-0">
                 <img
                   src={profile?.avatarUrl || '/src/assets/images/casino_avatar_vip_1795894786405.jpg'}
@@ -254,7 +262,7 @@ export const CasinoLobby: React.FC = () => {
                   ID:{profile?.numericId || 'WALLET'}
                 </div>
               </div>
-            </div>
+            </button>
 
             {/* Balance + Deposit & Withdraw Wallet Cluster */}
             <div className="flex items-center gap-1.5 rounded-xl border border-[#E5C16C]/25 bg-[#05100C] px-2.5 py-1.5 shadow-inner">
