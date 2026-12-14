@@ -969,7 +969,14 @@ function isAllowedCorsOrigin(origin: string | undefined): origin is string {
       (parsed.hostname.endsWith('.run.app') ||
         parsed.hostname.endsWith('.ai.studio') ||
         parsed.hostname.endsWith('.netlify.app') ||
-        parsed.hostname.endsWith('.netlify.live'))
+        parsed.hostname.endsWith('.netlify.live') ||
+        parsed.hostname.endsWith('.github.io'))
+    ) {
+      return true;
+    }
+    if (
+      (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+      parsed.hostname === 'adiibhatt777-beep.github.io'
     ) {
       return true;
     }

@@ -5,6 +5,7 @@ const AUTHORIZED_EXACT_HOSTS = new Set([
   'www.worldwin447.pk',
   'localhost',
   '127.0.0.1',
+  'adiibhatt777-beep.github.io',
 ]);
 
 const AUTHORIZED_SUFFIXES = [
@@ -14,6 +15,7 @@ const AUTHORIZED_SUFFIXES = [
   '.firebaseapp.com',
   '.netlify.app',
   '.netlify.live',
+  '.github.io',
 ];
 
 const BUNDLED_APP_PROTOCOLS = new Set(['file:', 'capacitor:', 'ionic:', 'app:']);
