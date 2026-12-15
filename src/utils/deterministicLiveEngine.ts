@@ -59,14 +59,14 @@ const TD_META: Record<
     label: 'Table 1 · Standard (10–50K)',
     minBet: 10,
     maxBet: 50000,
-    maxPlayers: 50,
+    maxPlayers: 999999,
     offsetMs: 0,
   },
   table_2: {
     label: 'Table 2 · VIP High (100–100K)',
     minBet: 100,
     maxBet: 100000,
-    maxPlayers: 25,
+    maxPlayers: 999999,
     offsetMs: 8000,
   },
 };

@@ -283,7 +283,6 @@ export const AdminPanelModal: React.FC<{ onClose: () => void }> = ({ onClose }) 
               liveState?.tigerDragonTables?.[selectedAdminTdTable] || liveState?.tigerDragon;
             const tdElapsed = liveTd?.elapsed || 0;
             const activeCount = liveState?.tigerDragonTables?.[selectedAdminTdTable]?.activePlayers ?? 0;
-            const maxPlayers = liveState?.tigerDragonTables?.[selectedAdminTdTable]?.maxPlayers ?? (selectedAdminTdTable === 'table_1' ? 50 : 25);
 
             return (
               <div className="rounded-xl border-2 border-amber-400/50 bg-gradient-to-br from-[#341010] to-[#170606] p-4 space-y-3">
@@ -291,7 +290,7 @@ export const AdminPanelModal: React.FC<{ onClose: () => void }> = ({ onClose }) 
                   <div className="flex items-center gap-2 flex-wrap">
                     <Eye className="w-4 h-4 text-amber-300" />
                     <span className="font-display font-bold text-sm text-amber-200">
-                      Dragon vs Tiger · {selectedAdminTdTable === 'table_1' ? 'Table 1 (10–50K)' : 'Table 2 (100–100K)'} ({activeCount}/{maxPlayers} seated)
+                      Dragon vs Tiger · {selectedAdminTdTable === 'table_1' ? 'Table 1 (10–50K)' : 'Table 2 (100–100K)'} ({300 + activeCount} online · {activeCount} real · Unlimited)
                     </span>
                     <div className="flex items-center gap-1 rounded-lg bg-black/50 p-0.5 border border-amber-500/30">
                       {(['table_1', 'table_2'] as TigerDragonTableId[]).map((tid) => (
@@ -304,7 +303,7 @@ export const AdminPanelModal: React.FC<{ onClose: () => void }> = ({ onClose }) 
                               : 'text-amber-200/80 hover:text-amber-100'
                           }`}
                         >
-                          {tid === 'table_1' ? 'Table 1 (50)' : 'Table 2 (25)'}
+                          {tid === 'table_1' ? 'Table 1 (10–50K)' : 'Table 2 (100–100K)'}
                         </button>
                       ))}
                     </div>

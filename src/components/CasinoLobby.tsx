@@ -118,6 +118,9 @@ export const CasinoLobby: React.FC = () => {
   const [showVolumeMenu, setShowVolumeMenu] = useState(false);
   const [showVoiceMenu, setShowVoiceMenu] = useState(false);
 
+  const displayOnlineMembers =
+    300 + Math.max(globalVoiceMembers.length, liveState?.connectedPlayers ?? 0);
+
   const disabledSet = useMemo(() => {
     return new Set(
       (settings.disabledGames || '')
@@ -415,7 +418,7 @@ export const CasinoLobby: React.FC = () => {
                 }`}
               >
                 <Users className="w-3.5 h-3.5 text-[#F2D37D]" />
-                <span>{globalVoiceMembers.length}</span>
+                <span>{displayOnlineMembers}</span>
               </button>
 
               {showVoiceMenu && (
@@ -426,7 +429,7 @@ export const CasinoLobby: React.FC = () => {
                       Members Voice Chat
                     </span>
                     <span className="rounded-lg bg-[#05100C] border border-[#E5C16C]/25 px-2 py-0.5 text-[10px] font-mono-num font-extrabold text-[#F2D37D]">
-                      {globalVoiceMembers.length} Online
+                      {displayOnlineMembers} Online
                     </span>
                   </div>
 
@@ -491,7 +494,7 @@ export const CasinoLobby: React.FC = () => {
                   <div className="max-h-44 overflow-y-auto space-y-1.5 pr-0.5">
                     {globalVoiceMembers.length === 0 ? (
                       <div className="text-[11px] text-[#9AB0A3] bg-[#05100C] border border-[#E5C16C]/15 rounded-xl p-2.5 text-center">
-                        Turn Mic ON to talk live with online members across the game.
+                        {displayOnlineMembers} members playing online across WORLDWIN. Turn Mic ON to talk live.
                       </div>
                     ) : (
                       globalVoiceMembers.map((member) => {

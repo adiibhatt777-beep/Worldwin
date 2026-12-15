@@ -22,6 +22,9 @@ import { CardObj, ChipSelector, PlayingCard, RANK_LABELS } from './PlayingCard';
 
 type BetSpot = 'tiger' | 'tie' | 'dragon';
 
+const BASE_ONLINE_PLAYERS = 300;
+const UNLIMITED_TABLE_PLAYERS = 999999;
+
 const TABLE_UI_META: Record<
   TigerDragonTableId,
   {
@@ -35,18 +38,18 @@ const TABLE_UI_META: Record<
 > = {
   table_1: {
     title: 'Table 1 · Standard Group',
-    subtitle: '10 – 50,000 Coins · Max 50 Players',
+    subtitle: '10 – 50,000 Coins · Unlimited Players',
     minBet: 10,
     maxBet: 50000,
-    maxPlayers: 50,
+    maxPlayers: UNLIMITED_TABLE_PLAYERS,
     chips: [10, 50, 100, 500, 1000, 5000, 10000],
   },
   table_2: {
     title: 'Table 2 · VIP High Roller',
-    subtitle: '100 – 100,000 Coins · Max 25 Players',
+    subtitle: '100 – 100,000 Coins · Unlimited Players',
     minBet: 100,
     maxBet: 100000,
-    maxPlayers: 25,
+    maxPlayers: UNLIMITED_TABLE_PLAYERS,
     chips: [100, 500, 1000, 5000, 10000, 25000, 50000],
   },
 };
@@ -477,16 +480,16 @@ export const TigerDragonGame: React.FC = () => {
 
   return (
     <div className="flex flex-col gap-4">
-      {/* 2 Group Tables Selector (Table 1: 10–50K / 50 Players | Table 2: 100–100K / 25 Players) */}
+      {/* 2 Group Tables Selector (Unlimited Real Players + 300 Online Base) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {(['table_1', 'table_2'] as TigerDragonTableId[]).map((tid) => {
           const meta = TABLE_UI_META[tid];
           const room = liveState?.tigerDragonTables?.[tid];
           const seated = room?.activePlayers ?? 0;
-          const cap = room?.maxPlayers ?? meta.maxPlayers;
+          const displayOnline = BASE_ONLINE_PLAYERS + seated;
           const isCurrent = selectedTableId === tid;
           const isJoined = tdJoinedTableId === tid;
-          const isFull = seated >= cap && !isJoined;
+          const isFull = false;
 
           return (
             <button
@@ -541,11 +544,9 @@ export const TigerDragonGame: React.FC = () => {
               <div className="relative z-10 shrink-0 text-right">
                 <div className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/35 bg-black/55 px-3 py-1.5 font-mono-num text-xs font-extrabold text-amber-200">
                   <Users className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>
-                    {seated} / {cap}
-                  </span>
+                  <span>{displayOnline} Online</span>
                 </div>
-                <div className="text-[10px] text-amber-200/60 mt-1">Group Voice Room</div>
+                <div className="text-[10px] text-amber-200/60 mt-1">Unlimited · Group Voice</div>
               </div>
             </button>
           );
@@ -910,7 +911,7 @@ export const TigerDragonGame: React.FC = () => {
             <Users className="w-4 h-4 text-amber-400" />
             <div>
               <div className="text-xs sm:text-sm font-display font-bold text-amber-200">
-                Table Voice Chat · {members.length} / {activeTableMeta.maxPlayers} Active Players
+                Table Voice Chat · {BASE_ONLINE_PLAYERS + members.length} Online (Unlimited Players)
               </div>
               <div className="text-[11px] text-amber-200/65">
                 Speak via Microphone, listen to group players, or mute anyone individually.

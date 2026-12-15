@@ -201,6 +201,8 @@ function generateAutoAviatorCrash(houseEdgePercent = 3.5, maxCap = 50): number {
 }
 
 // --- Authoritative Live Casino Engine ---
+const UNLIMITED_TABLE_PLAYERS = 999999;
+
 const TD_TABLE_CONFIGS: Record<
   TigerDragonTableId,
   { label: string; minBet: number; maxBet: number; maxPlayers: number; offsetMs: number }
@@ -209,14 +211,14 @@ const TD_TABLE_CONFIGS: Record<
     label: 'Table 1 · Standard (10–50K)',
     minBet: 10,
     maxBet: 50000,
-    maxPlayers: 50,
+    maxPlayers: UNLIMITED_TABLE_PLAYERS,
     offsetMs: 0,
   },
   table_2: {
     label: 'Table 2 · VIP High (100–100K)',
     minBet: 100,
     maxBet: 100000,
-    maxPlayers: 25,
+    maxPlayers: UNLIMITED_TABLE_PLAYERS,
     offsetMs: 8000,
   },
 };
@@ -1600,18 +1602,6 @@ async function startServer() {
               memberId: existing.memberId,
             };
             ws.send(JSON.stringify(resMsg));
-            return;
-          }
-
-          const cap = TD_TABLE_CONFIGS[tableId].maxPlayers;
-          if (tdRooms[tableId].size >= cap) {
-            const errMsg: TdJoinResultMessage = {
-              type: 'td_join_result',
-              ok: false,
-              tableId,
-              error: `${TD_TABLE_CONFIGS[tableId].label} is full (${cap}/${cap} players). Please try the other table.`,
-            };
-            ws.send(JSON.stringify(errMsg));
             return;
           }
 
